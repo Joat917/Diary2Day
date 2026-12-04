@@ -339,6 +339,10 @@ pub fn scan_asset_refs(content: &str) -> Vec<(String, String)> {
     found
 }
 
+pub(crate) fn is_safe_asset_name(name: &str) -> bool {
+    checked_kind(name).is_some()
+}
+
 fn checked_kind(name: &str) -> Option<&'static str> {
     let (stem, ext) = name.rsplit_once('.')?;
     if stem.is_empty()

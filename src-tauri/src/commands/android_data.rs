@@ -300,6 +300,89 @@ pub async fn images_export_android(
 }
 
 #[tauri::command]
+pub async fn html_export_android(
+    state: State<'_, AppState>,
+    name: String,
+    html: String,
+) -> Result<Option<String>, AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let file = safe_name(&name);
+        let file = if file.to_ascii_lowercase().ends_with(".html") {
+            file
+        } else {
+            format!("{file}.html")
+        };
+        let Some(uri) = api
+            .picker()
+            .save_file(None, &file, Some("text/html"), false)
+            .map_err(|err| android_err("无法打开保存对话框", err))?
+        else {
+            return Ok(None);
+        };
+
+        let mut out = api
+            .open_file_writable(&uri)
+            .map_err(|err| android_err("无法写入所选文件", err))?;
+        out.write_all(html.as_bytes())?;
+        out.flush()?;
+        Ok(Some(api.get_name_or_last_path_segment(&uri)))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn html_export_zip_android(
+    state: State<'_, AppState>,
+    name: String,
+    html_name: String,
+    html: String,
+    assets: Vec<export::HtmlAsset>,
+) -> Result<Option<String>, AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let file = safe_name(&name);
+        let file = if file.to_ascii_lowercase().ends_with(".zip") {
+            file
+        } else {
+            format!("{file}.zip")
+        };
+        let Some(uri) = api
+            .picker()
+            .save_file(None, &file, Some("application/zip"), false)
+            .map_err(|err| android_err("无法打开保存对话框", err))?
+        else {
+            return Ok(None);
+        };
+
+        let staging = staging_dir(&state, "html-out")?;
+        let target = staging.join(&file);
+        let result = export::write_html_zip(
+            &state.paths.assets_dir,
+            &target.to_string_lossy(),
+            &html_name,
+            &html,
+            &assets,
+        )
+        .and_then(|_| {
+            let mut input = fs::File::open(&target)?;
+            let mut out = api
+                .open_file_writable(&uri)
+                .map_err(|err| android_err("无法写入所选文件", err))?;
+            std::io::copy(&mut input, &mut out)?;
+            out.flush()?;
+            Ok(api.get_name_or_last_path_segment(&uri))
+        });
+        clear_staging(&state, "html-out");
+
+        Ok(Some(result?))
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn data_pick_restore_android(
     state: State<'_, AppState>,
 ) -> Result<Option<PickedBackup>, AppError> {

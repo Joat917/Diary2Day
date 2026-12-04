@@ -3,6 +3,7 @@ pub mod android_data;
 pub mod app;
 pub mod appearance;
 pub mod data;
+pub mod html;
 pub mod image;
 pub mod journal;
 pub mod lock;

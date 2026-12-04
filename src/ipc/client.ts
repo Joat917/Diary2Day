@@ -11,6 +11,7 @@ import type {
   ExportReport,
   ExportView,
   FontInfo,
+  HtmlAsset,
   ImportReport,
   Journal,
   JournalPage,
@@ -238,6 +239,19 @@ export function imageExport(target: string, data: string): Promise<number> {
   return call("image_export", { target, data });
 }
 
+export function htmlExport(target: string, html: string): Promise<number> {
+  return call("html_export", { target, html });
+}
+
+export function htmlExportZip(
+  target: string,
+  htmlName: string,
+  html: string,
+  assets: HtmlAsset[],
+): Promise<number> {
+  return call("html_export_zip", { target, htmlName, html, assets });
+}
+
 export function dataExportAndroid(): Promise<ExportReport | null> {
   return call("data_export_android");
 }
@@ -259,6 +273,22 @@ export function imagesExportAndroid(
   datas: string[],
 ): Promise<string | null> {
   return call("images_export_android", { names, datas });
+}
+
+export function htmlExportAndroid(
+  name: string,
+  html: string,
+): Promise<string | null> {
+  return call("html_export_android", { name, html });
+}
+
+export function htmlExportZipAndroid(
+  name: string,
+  htmlName: string,
+  html: string,
+  assets: HtmlAsset[],
+): Promise<string | null> {
+  return call("html_export_zip_android", { name, htmlName, html, assets });
 }
 
 export function dataPickRestoreAndroid(): Promise<PickedBackup | null> {

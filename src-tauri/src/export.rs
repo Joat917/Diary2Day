@@ -3,14 +3,15 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
 use crate::backup_crypt;
+use crate::db::settings::{is_safe_font_name, is_safe_image_name};
 use crate::db::{export as db_export, journal, tag};
 use crate::error::AppError;
 use crate::events::{self, OpProgress};
-use crate::fs::assets::{kind_for, scan_asset_refs};
+use crate::fs::assets::{is_safe_asset_name, kind_for, scan_asset_refs};
 use crate::state::{AppState, LockRuntime};
 
 #[derive(Debug, Serialize)]
@@ -601,4 +602,188 @@ pub fn write_image(target: &str, data: &str) -> Result<u64, AppError> {
     let bytes = decode_png(data)?;
     fs::write(path, &bytes)?;
     Ok(bytes.len() as u64)
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HtmlAsset {
+    pub name: String,
+    pub kind: String,
+}
+
+fn html_asset_path(assets_dir: &Path, asset: &HtmlAsset) -> Result<PathBuf, AppError> {
+    match asset.kind.as_str() {
+        "asset" => {
+            if !is_safe_asset_name(&asset.name) {
+                return Err(AppError::new("export_html", "附件文件名不合法")
+                    .with_detail(asset.name.clone()));
+            }
+            Ok(assets_dir.join(&asset.name))
+        }
+        "theme" => {
+            if !is_safe_image_name(&asset.name) {
+                return Err(AppError::new("export_html", "背景图文件名不合法")
+                    .with_detail(asset.name.clone()));
+            }
+            Ok(assets_dir.join("theme").join(&asset.name))
+        }
+        "font" => {
+            if !is_safe_font_name(&asset.name) {
+                return Err(AppError::new("export_html", "字体文件名不合法")
+                    .with_detail(asset.name.clone()));
+            }
+            Ok(assets_dir.join("fonts").join(&asset.name))
+        }
+        _ => Err(AppError::new("export_html", "未知的导出资源类型")
+            .with_detail(asset.kind.clone())),
+    }
+}
+
+pub fn write_html(target: &str, html: &str) -> Result<u64, AppError> {
+    let path = Path::new(target);
+    if target.trim().is_empty() || path.file_name().is_none() {
+        return Err(AppError::new("bad_target", "请选择有效的保存位置"));
+    }
+    fs::write(path, html.as_bytes())?;
+    Ok(html.len() as u64)
+}
+
+pub fn write_html_zip(
+    assets_dir: &Path,
+    target: &str,
+    html_name: &str,
+    html: &str,
+    assets: &[HtmlAsset],
+) -> Result<u64, AppError> {
+    let path = Path::new(target);
+    if target.trim().is_empty() || path.file_name().is_none() {
+        return Err(AppError::new("bad_target", "请选择有效的保存位置"));
+    }
+    if html_name.is_empty() || html_name.contains(['/', '\\']) {
+        return Err(AppError::new("bad_target", "HTML 文件名不合法").with_detail(html_name.to_string()));
+    }
+
+    let file = fs::File::create(path)?;
+    let mut zip = zip::ZipWriter::new(file);
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file(html_name, options)
+        .map_err(|err| AppError::io(err.to_string()))?;
+    zip.write_all(html.as_bytes())?;
+
+    let mut seen = std::collections::HashSet::new();
+    for asset in assets {
+        if !seen.insert(asset.name.clone()) {
+            continue;
+        }
+        let source = html_asset_path(assets_dir, asset)?;
+        if !source.is_file() {
+            // 字体或背景文件缺失时退回默认外观；正文引用的媒体缺失则必须报错。
+            if asset.kind != "asset" {
+                continue;
+            }
+            return Err(AppError::new("export_html", "导出缺少媒体文件")
+                .with_detail(source.display().to_string()));
+        }
+        zip.start_file(format!("assets/{}", asset.name), options)
+            .map_err(|err| AppError::io(err.to_string()))?;
+        let mut input = fs::File::open(&source)?;
+        std::io::copy(&mut input, &mut zip)?;
+    }
+    zip.finish().map_err(|err| AppError::io(err.to_string()))?;
+
+    Ok(fs::metadata(path)?.len())
+}
+
+#[cfg(test)]
+mod html_tests {
+    use super::{HtmlAsset, html_asset_path, write_html, write_html_zip};
+    use std::fs;
+    use std::io::Read;
+    use std::path::PathBuf;
+
+    #[test]
+    fn writes_html_zip_with_assets() {
+        let dir = std::env::temp_dir().join(format!(
+            "diary2day-html-zip-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        fs::create_dir_all(dir.join("theme")).expect("create theme dir");
+        fs::create_dir_all(dir.join("fonts")).expect("create font dir");
+        fs::write(dir.join("a1b2.png"), b"image").expect("write image");
+        fs::write(dir.join("theme/c3d4.jpg"), b"background").expect("write background");
+        fs::write(dir.join("fonts/e5f6.ttf"), b"font").expect("write font");
+
+        let target = dir.join("note.zip");
+        let assets = vec![
+            HtmlAsset {
+                name: "a1b2.png".into(),
+                kind: "asset".into(),
+            },
+            HtmlAsset {
+                name: "c3d4.jpg".into(),
+                kind: "theme".into(),
+            },
+            HtmlAsset {
+                name: "e5f6.ttf".into(),
+                kind: "font".into(),
+            },
+        ];
+        write_html_zip(
+            &dir,
+            &target.to_string_lossy(),
+            "note.html",
+            "<p>hi</p>",
+            &assets,
+        )
+        .expect("write zip");
+
+        let mut archive =
+            zip::ZipArchive::new(fs::File::open(&target).expect("open zip")).expect("read zip");
+        let mut html = String::new();
+        archive
+            .by_name("note.html")
+            .expect("html entry")
+            .read_to_string(&mut html)
+            .expect("read html");
+        assert_eq!(html, "<p>hi</p>");
+        for name in ["assets/a1b2.png", "assets/c3d4.jpg", "assets/e5f6.ttf"] {
+            archive.by_name(name).expect("asset entry").read_to_end(&mut Vec::new()).expect("read asset");
+        }
+        drop(archive);
+        fs::remove_dir_all(&dir).expect("clean temp dir");
+    }
+
+    #[test]
+    fn writes_html_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "diary2day-html-{}",
+            uuid::Uuid::now_v7().simple()
+        ));
+        fs::create_dir_all(&dir).expect("create temp dir");
+        let target = dir.join("note.html");
+        let html = "<!doctype html><p>你好</p>";
+        let size = write_html(&target.to_string_lossy(), html).expect("write html");
+        assert_eq!(size, html.len() as u64);
+        assert_eq!(fs::read_to_string(&target).expect("read html"), html);
+        fs::remove_dir_all(&dir).expect("clean temp dir");
+    }
+
+    #[test]
+    fn validates_html_asset_paths() {
+        let dir = PathBuf::from("/tmp/assets");
+        let asset = |name: &str, kind: &str| HtmlAsset {
+            name: name.into(),
+            kind: kind.into(),
+        };
+
+        assert!(html_asset_path(&dir, &asset("a1b2.png", "asset")).is_ok());
+        assert!(html_asset_path(&dir, &asset("a1b2.mp4", "asset")).is_ok());
+        assert!(html_asset_path(&dir, &asset("a1b2.jpg", "theme")).is_ok());
+        assert!(html_asset_path(&dir, &asset("a1b2.ttf", "font")).is_ok());
+
+        assert!(html_asset_path(&dir, &asset("../x.png", "asset")).is_err());
+        assert!(html_asset_path(&dir, &asset("a1b2.png", "other")).is_err());
+        assert!(html_asset_path(&dir, &asset("a1b2.png", "font")).is_err());
+    }
 }

@@ -43,6 +43,11 @@ export interface FontInfo extends UiFont {
   format: "ttf" | "otf" | "woff" | "woff2";
 }
 
+export interface HtmlAsset {
+  name: string;
+  kind: "asset" | "theme" | "font";
+}
+
 export interface ThemeBackground {
   name: string;
   width: number;

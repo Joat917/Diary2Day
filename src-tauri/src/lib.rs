@@ -74,10 +74,16 @@ pub fn run() {
             commands::data::backup_password_get,
             commands::data::backup_password_set,
             commands::image::image_export,
+            commands::html::html_export,
+            commands::html::html_export_zip,
             #[cfg(target_os = "android")]
             commands::android_data::image_export_android,
             #[cfg(target_os = "android")]
             commands::android_data::images_export_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::html_export_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::html_export_zip_android,
             #[cfg(target_os = "android")]
             commands::android_data::data_export_android,
             #[cfg(target_os = "android")]

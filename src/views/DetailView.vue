@@ -5,6 +5,7 @@ import {
   mdiArrowLeft,
   mdiClose,
   mdiImageOutline,
+  mdiLanguageHtml5,
   mdiPencil,
   mdiPin,
   mdiPinOutline,
@@ -14,6 +15,10 @@ import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialo
 import {
   assetGc,
   describeError,
+  htmlExport,
+  htmlExportAndroid,
+  htmlExportZip,
+  htmlExportZipAndroid,
   imageExport,
   imageExportAndroid,
   imagesExportAndroid,
@@ -29,9 +34,14 @@ import { activeCustomTheme } from "../constants/themes";
 import { useBreakpoint } from "../composables/useBreakpoint";
 import { useAutosave } from "../composables/useAutosave";
 import { useSession } from "../stores/session";
-import { diaryToday, formatRecordedAt, recordedAtNow } from "../utils/date";
+import { diaryToday, formatBytes, formatRecordedAt, recordedAtNow } from "../utils/date";
 import { isAssetSrc, referencedAssetNames } from "../utils/assetUrl";
 import { renderNotePreview } from "../utils/notePreview";
+import {
+  buildHtmlExport,
+  HTML_EXPORT_LARGE_BYTES,
+  type HtmlExportBundle,
+} from "../utils/htmlExport";
 import {
   capturePng,
   embedFontCss,
@@ -74,6 +84,9 @@ const exportStageEl = ref<HTMLElement | null>(null);
 const exportCardEl = ref<HTMLElement | null>(null);
 const exportArticleEl = ref<HTMLElement | null>(null);
 const exporting = ref(false);
+const htmlExporting = ref(false);
+const htmlSizeOpen = ref(false);
+const pendingHtml = ref<HtmlExportBundle | null>(null);
 const exportError = ref<string | null>(null);
 const exportNotice = ref<string | null>(null);
 const mobilePlatform = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -267,6 +280,12 @@ const dateText = computed(() => {
     boundary,
   );
 });
+
+const htmlSizeMessage = computed(() =>
+  t("detail.htmlExportLargeMessage", {
+    size: formatBytes(pendingHtml.value?.bytes ?? 0),
+  }),
+);
 
 function isDark(): boolean {
   return document.documentElement.dataset.scheme === "dark";
@@ -526,7 +545,7 @@ async function savePngSet(images: string[], base: string): Promise<string | null
 }
 
 async function exportImage() {
-  if (!canExport.value || exporting.value) return;
+  if (!canExport.value || exporting.value || htmlExporting.value) return;
   exporting.value = true;
   exportError.value = null;
   exportNotice.value = null;
@@ -583,6 +602,125 @@ async function exportImage() {
   } finally {
     exporting.value = false;
   }
+}
+
+function htmlExportFileName(): string {
+  return `${exportFileBase()}.html`;
+}
+
+async function saveHtmlFile(html: string, fileName: string): Promise<string | null> {
+  if (mobilePlatform) return htmlExportAndroid(fileName, html);
+  const target = await saveDialog({
+    title: t("detail.exportHtml"),
+    defaultPath: fileName,
+    filters: [{ name: "HTML", extensions: ["html"] }],
+  });
+  if (!target) return null;
+  await htmlExport(target, html);
+  return target.split(/[\\/]/).pop() ?? target;
+}
+
+async function saveHtmlZip(bundle: HtmlExportBundle): Promise<string | null> {
+  const base = exportFileBase();
+  const htmlName = `${base}.html`;
+  if (mobilePlatform) {
+    return htmlExportZipAndroid(`${base}.zip`, htmlName, bundle.zipHtml, bundle.assets);
+  }
+  const target = await saveDialog({
+    title: t("detail.exportHtml"),
+    defaultPath: `${base}.zip`,
+    filters: [{ name: "ZIP", extensions: ["zip"] }],
+  });
+  if (!target) return null;
+  await htmlExportZip(target, htmlName, bundle.zipHtml, bundle.assets);
+  return target.split(/[\\/]/).pop() ?? target;
+}
+
+async function exportHtml() {
+  if (!canExport.value || exporting.value || htmlExporting.value) return;
+  htmlExporting.value = true;
+  exportError.value = null;
+  exportNotice.value = null;
+  try {
+    await nextTick();
+    const card = exportCardEl.value;
+    const article = exportArticleEl.value;
+    if (!card || !article) {
+      throw new IpcError("export_empty", "导出区域未就绪");
+    }
+    await renderNotePreview(article, content.value, {
+      dark: isDark(),
+      lazyImages: false,
+    });
+    await waitForStable(card);
+    const custom =
+      session.settings.theme === "custom" ? activeCustomTheme(session.settings) : null;
+    const bundle = await buildHtmlExport(card, {
+      width: session.settings.exportWidth,
+      title: journal.value?.title || dateText.value,
+      lang: document.documentElement.lang || session.settings.language,
+      theme: document.documentElement.dataset.theme ?? session.settings.theme,
+      scheme: isDark() ? "dark" : "light",
+      motion: document.documentElement.dataset.motion ?? "full",
+      indent: session.settings.indentFirstLine,
+      custom,
+    });
+    // 内联大媒体可能耗时；页面已离开就别再弹保存框。
+    if (!card.isConnected) return;
+    if (bundle.bytes > HTML_EXPORT_LARGE_BYTES) {
+      pendingHtml.value = bundle;
+      htmlSizeOpen.value = true;
+      htmlExporting.value = false;
+      return;
+    }
+    const saved = await saveHtmlFile(bundle.html, htmlExportFileName());
+    if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
+  } catch (err) {
+    console.error(`[export] html failed: ${describeError(err)}`, err);
+    exportError.value = describeError(err);
+  } finally {
+    if (!htmlSizeOpen.value) htmlExporting.value = false;
+  }
+}
+
+async function keepSingleHtml() {
+  const bundle = pendingHtml.value;
+  htmlSizeOpen.value = false;
+  pendingHtml.value = null;
+  if (!bundle) return;
+  htmlExporting.value = true;
+  try {
+    const saved = await saveHtmlFile(bundle.html, htmlExportFileName());
+    if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
+  } catch (err) {
+    console.error(`[export] html failed: ${describeError(err)}`, err);
+    exportError.value = describeError(err);
+  } finally {
+    htmlExporting.value = false;
+  }
+}
+
+async function useZipHtml() {
+  const bundle = pendingHtml.value;
+  htmlSizeOpen.value = false;
+  pendingHtml.value = null;
+  if (!bundle) return;
+  htmlExporting.value = true;
+  try {
+    const saved = await saveHtmlZip(bundle);
+    if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
+  } catch (err) {
+    console.error(`[export] html zip failed: ${describeError(err)}`, err);
+    exportError.value = describeError(err);
+  } finally {
+    htmlExporting.value = false;
+  }
+}
+
+function cancelHtmlExport() {
+  htmlSizeOpen.value = false;
+  pendingHtml.value = null;
+  htmlExporting.value = false;
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
@@ -716,10 +854,20 @@ watch(
           class="icon-btn"
           type="button"
           :aria-label="t('detail.exportImage')"
-          :disabled="exporting"
+          :disabled="exporting || htmlExporting"
           @click="exportImage"
         >
           <Icon :path="mdiImageOutline" :size="20" />
+        </button>
+        <button
+          v-if="canExport"
+          class="icon-btn"
+          type="button"
+          :aria-label="t('detail.exportHtml')"
+          :disabled="exporting || htmlExporting"
+          @click="exportHtml"
+        >
+          <Icon :path="mdiLanguageHtml5" :size="20" />
         </button>
         <button
           v-if="journal && !editing && !readOnly && isWide"
@@ -754,6 +902,9 @@ watch(
 
     <p v-if="saveState === 'error' && saveError" class="save-detail">{{ saveError }}</p>
     <p v-if="exporting" class="export-note">{{ t("detail.exportImagePending") }}</p>
+    <p v-else-if="htmlExporting" class="export-note">
+      {{ t("detail.htmlExportPending") }}
+    </p>
     <p v-else-if="exportError" class="save-detail">{{ exportError }}</p>
     <p v-else-if="exportNotice" class="export-note">{{ exportNotice }}</p>
 
@@ -821,7 +972,12 @@ watch(
 
     <AssetViewer :src="viewerSrc" @close="viewerSrc = null" />
 
-    <div v-if="exporting" ref="exportStageEl" class="export-stage" aria-hidden="true">
+    <div
+      v-if="exporting || htmlExporting"
+      ref="exportStageEl"
+      class="export-stage"
+      aria-hidden="true"
+    >
       <div
         ref="exportCardEl"
         class="export-card"
@@ -840,6 +996,17 @@ watch(
       danger
       @confirm="confirmRemove"
       @cancel="deleteOpen = false"
+    />
+
+    <ConfirmDialog
+      :open="htmlSizeOpen"
+      :title="t('detail.htmlExportLargeTitle')"
+      :message="htmlSizeMessage"
+      :alt-label="t('detail.htmlExportKeep')"
+      :confirm-label="t('detail.htmlExportZip')"
+      @alt="keepSingleHtml"
+      @confirm="useZipHtml"
+      @cancel="cancelHtmlExport"
     />
   </div>
 </template>

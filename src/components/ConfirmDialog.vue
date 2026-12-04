@@ -10,12 +10,13 @@ const props = withDefaults(
     message: string;
     confirmLabel?: string;
     cancelLabel?: string;
+    altLabel?: string;
     danger?: boolean;
   }>(),
-  { confirmLabel: undefined, cancelLabel: undefined, danger: false },
+  { confirmLabel: undefined, cancelLabel: undefined, altLabel: undefined, danger: false },
 );
 
-const emit = defineEmits<{ confirm: []; cancel: [] }>();
+const emit = defineEmits<{ confirm: []; cancel: []; alt: [] }>();
 
 useBackLayer(
   () => props.open,
@@ -67,6 +68,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
               @click="emit('cancel')"
             >
               {{ cancelLabel ?? t("common.cancel") }}
+            </button>
+            <button
+              v-if="altLabel"
+              class="button"
+              type="button"
+              @click="emit('alt')"
+            >
+              {{ altLabel }}
             </button>
             <button
               class="button solid"
@@ -122,6 +131,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--s-2);
   margin-top: var(--s-5);
