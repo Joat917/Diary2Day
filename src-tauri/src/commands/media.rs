@@ -117,9 +117,6 @@ fn import_uris(
     let mut out = Vec::new();
     for uri in uris {
         let name = api.get_name_or_last_path_segment(&uri);
-        if !assets::is_media_name(&name) {
-            continue;
-        }
         let mut input = api.open_file_readable(&uri).map_err(|err| {
             AppError::new("android_io", "无法读取所选文件").with_detail(err.to_string())
         })?;

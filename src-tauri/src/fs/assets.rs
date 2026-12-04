@@ -25,8 +25,8 @@ const EXPORT_VIEW_MAX_PIXELS: Option<u64> = None;
 
 #[cfg(not(target_os = "android"))]
 pub const MEDIA_EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "mp3", "wav", "ogg", "m4a", "aac", "flac",
-    "mp4", "webm", "mov", "mkv",
+    "jpg", "jpeg", "png", "gif", "webp", "bmp", "avif", "heic", "heif", "svg", "mp3", "wav",
+    "ogg", "m4a", "aac", "flac", "mp4", "webm", "mov", "mkv",
 ];
 
 #[derive(Debug, Serialize)]
@@ -42,7 +42,9 @@ pub struct AssetDto {
 
 pub fn kind_for(ext: &str) -> Option<&'static str> {
     match ext {
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "avif" => Some("image"),
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "avif" | "heic" | "heif" | "svg" => {
+            Some("image")
+        }
         "mp3" | "wav" | "ogg" | "m4a" | "aac" | "flac" => Some("audio"),
         "mp4" | "webm" | "mov" | "mkv" => Some("video"),
         _ => None,
@@ -63,7 +65,15 @@ fn sniff_ext(bytes: &[u8]) -> Option<&'static str> {
         return Some("webp");
     }
     if bytes.len() > 12 && &bytes[4..8] == b"ftyp" {
-        return Some("mp4");
+        return Some(match &bytes[8..12] {
+            b"avif" | b"avis" => "avif",
+            b"heic" | b"heix" | b"hevc" | b"hevx" | b"mif1" | b"msf1" => "heic",
+            _ => "mp4",
+        });
+    }
+    let head = &bytes[..bytes.len().min(1024)];
+    if head.windows(4).any(|window| window == b"<svg") {
+        return Some("svg");
     }
     None
 }
@@ -224,8 +234,35 @@ pub fn import_reader(
     let kind = kind_for(&ext)
         .ok_or_else(|| AppError::new("bad_asset", "不支持的文件类型"))?
         .to_string();
-
     let stem = uuid::Uuid::now_v7().simple().to_string();
+
+    if kind == "image" && matches!(ext.as_str(), "heic" | "heif" | "avif") {
+        let mut source = buffer[..read].to_vec();
+        reader.read_to_end(&mut source)?;
+        let (canonical, bytes) = transcode_modern_image(&ext, &source)?;
+        let name = format!("{stem}.{canonical}");
+        let path: PathBuf = state.paths.assets_dir.join(&name);
+        fs::write(&path, &bytes)?;
+        let mut hasher = Sha256::new();
+        hasher.update(&bytes);
+        let size = bytes.len() as u64;
+        let (width, height) = image::image_dimensions(&path)
+            .map(|(w, h)| (Some(w), Some(h)))
+            .unwrap_or((None, None));
+        write_thumbnail(&state.paths.assets_dir, &name, &path);
+        return record_asset(
+            state,
+            orig_name,
+            name,
+            kind,
+            canonical,
+            size,
+            width,
+            height,
+            &hasher.finalize(),
+        );
+    }
+
     let name = format!("{stem}.{ext}");
     let path: PathBuf = state.paths.assets_dir.join(&name);
 
@@ -264,19 +301,96 @@ pub fn import_reader(
         write_thumbnail(&state.paths.assets_dir, &name, &path);
     }
 
-    let hash = hasher.finalize();
+    record_asset(
+        state,
+        orig_name,
+        name,
+        kind,
+        ext,
+        size,
+        width,
+        height,
+        &hasher.finalize(),
+    )
+}
+
+fn transcode_modern_image(
+    format: &str,
+    bytes: &[u8],
+) -> Result<(String, Vec<u8>), AppError> {
+    use image::ImageEncoder as _;
+
+    let (width, height, rgba) = if format == "avif" {
+        let image = oxideav_avif::decode_rgba8(bytes).map_err(|err| {
+            AppError::new("bad_asset", "无法解码 AVIF").with_detail(err.to_string())
+        })?;
+        (image.width, image.height, image.data)
+    } else {
+        let image = heif_oxide::decode_bytes(bytes).map_err(|err| {
+            AppError::new("bad_asset", "无法解码 HEIC").with_detail(err.to_string())
+        })?;
+        let rgba = image.to_rgba8();
+        (image.width, image.height, rgba)
+    };
+
+    let rgba_image = image::RgbaImage::from_raw(width, height, rgba)
+        .ok_or_else(|| AppError::new("bad_asset", "图片尺寸无效"))?;
+    let dynamic = image::DynamicImage::ImageRgba8(rgba_image);
+    let has_alpha = dynamic
+        .as_rgba8()
+        .is_some_and(|buffer| buffer.pixels().any(|pixel| pixel[3] < 255));
+
+    if has_alpha {
+        let mut out = Vec::new();
+        dynamic
+            .write_to(&mut std::io::Cursor::new(&mut out), image::ImageFormat::WebP)
+            .map_err(|err| {
+                AppError::new("bad_asset", "图片转码失败").with_detail(err.to_string())
+            })?;
+        Ok(("webp".to_string(), out))
+    } else {
+        let rgb = dynamic.to_rgb8();
+        let mut out = Vec::new();
+        let mut cursor = std::io::Cursor::new(&mut out);
+        let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, 90);
+        encoder
+            .write_image(
+                rgb.as_raw(),
+                rgb.width(),
+                rgb.height(),
+                image::ExtendedColorType::Rgb8,
+            )
+            .map_err(|err| {
+                AppError::new("bad_asset", "图片转码失败").with_detail(err.to_string())
+            })?;
+        Ok(("jpg".to_string(), out))
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn record_asset(
+    state: &AppState,
+    orig_name: &str,
+    name: String,
+    kind: String,
+    ext: String,
+    size: u64,
+    width: Option<u32>,
+    height: Option<u32>,
+    hash: &[u8],
+) -> Result<AssetDto, AppError> {
     state.with_db(|conn| {
         conn.execute(
             "INSERT INTO asset(name, kind, ext, size, width, height, duration_ms, hash, \
              orig_name, created_at) VALUES(?1, ?2, ?3, ?4, ?5, ?6, NULL, ?7, ?8, ?9)",
             params![
-                name,
-                kind,
-                ext,
+                &name,
+                &kind,
+                &ext,
                 size as i64,
                 width,
                 height,
-                hash.as_slice(),
+                hash,
                 orig_name,
                 crate::domain::utc_now_iso()
             ],
@@ -489,9 +603,50 @@ pub fn clean_unused(state: &AppState) -> Result<CleanupReport, AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::export_view_size;
+    use super::{export_view_size, transcode_modern_image};
 
     const ANDROID_BUDGET: Option<u64> = Some(8_388_608);
+
+    #[test]
+    fn avif_with_alpha_transcodes_to_webp() {
+        let rgba = vec![255, 0, 0, 128, 0, 255, 0, 128, 0, 0, 255, 128, 255, 255, 255, 128];
+        let avif = oxideav_avif::encode_rgba8(
+            2,
+            2,
+            &rgba,
+            &oxideav_avif::EncodeOptions::default(),
+        )
+        .expect("encode avif");
+        let (ext, out) = transcode_modern_image("avif", &avif).expect("transcode");
+        assert_eq!(ext, "webp");
+        assert_eq!(&out[0..4], b"RIFF");
+        assert_eq!(&out[8..12], b"WEBP");
+    }
+
+    #[test]
+    fn heic_transcodes_to_jpeg() {
+        let bytes = include_bytes!("../../testdata/flat_red_64.heic");
+        let (ext, out) = transcode_modern_image("heic", bytes).expect("transcode");
+        assert_eq!(ext, "jpg");
+        assert!(out.starts_with(&[0xFF, 0xD8, 0xFF]));
+    }
+
+    #[test]
+    fn avif_transcodes_to_jpeg() {
+        let rgba = vec![
+            255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+        ];
+        let avif = oxideav_avif::encode_rgba8(
+            2,
+            2,
+            &rgba,
+            &oxideav_avif::EncodeOptions::default(),
+        )
+        .expect("encode avif");
+        let (ext, bytes) = transcode_modern_image("avif", &avif).expect("transcode");
+        assert_eq!(ext, "jpg");
+        assert!(bytes.starts_with(&[0xFF, 0xD8, 0xFF]));
+    }
 
     #[test]
     fn small_images_are_used_as_is() {

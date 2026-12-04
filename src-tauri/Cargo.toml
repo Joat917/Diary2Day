@@ -37,6 +37,8 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp"] }
 walkdir = "2"
 pulldown-cmark = "0.13"
+heif-oxide = "0.2"
+oxideav-avif = "0.0.18"
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-android-fs = { version = "=30.2.0", features = ["file-provider", "legacy-storage-permission"] }

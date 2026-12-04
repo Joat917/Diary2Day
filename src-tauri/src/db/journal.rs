@@ -350,7 +350,11 @@ fn replace_tags(
     Ok(())
 }
 
-fn scan_prefix(content: &str, prefix: &str) -> (i64, Option<String>) {
+fn scan_prefix(
+    content: &str,
+    prefix: &str,
+    cover_allowed: impl Fn(&str) -> bool,
+) -> (i64, Option<String>) {
     let mut count = 0;
     let mut first: Option<String> = None;
     let mut rest = content;
@@ -361,7 +365,7 @@ fn scan_prefix(content: &str, prefix: &str) -> (i64, Option<String>) {
             .unwrap_or(after.len());
         if end > 0 {
             count += 1;
-            if first.is_none() {
+            if first.is_none() && cover_allowed(&after[..end]) {
                 first = Some(after[..end].to_string());
             }
         }
@@ -371,9 +375,12 @@ fn scan_prefix(content: &str, prefix: &str) -> (i64, Option<String>) {
 }
 
 pub fn scan_assets(content: &str) -> (i64, i64, i64, Option<String>) {
-    let (images, cover) = scan_prefix(content, "ddasset://image/");
-    let (audios, _) = scan_prefix(content, "ddasset://audio/");
-    let (videos, _) = scan_prefix(content, "ddasset://video/");
+    // SVG 没有缩略图，也不作为首页封面；其它图片按出现顺序取第一张。
+    let (images, cover) = scan_prefix(content, "ddasset://image/", |name| {
+        !name.to_ascii_lowercase().ends_with(".svg")
+    });
+    let (audios, _) = scan_prefix(content, "ddasset://audio/", |_| true);
+    let (videos, _) = scan_prefix(content, "ddasset://video/", |_| true);
     (images, audios, videos, cover)
 }
 
@@ -813,6 +820,18 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert!(items[0].preview.contains("风景"));
         assert!(!items[0].preview.contains("ddasset"));
+    }
+
+    #[test]
+    fn cover_skips_svg() {
+        let content = "![a](ddasset://image/a.svg)
+
+![b](ddasset://image/b.png)";
+        let (images, audio, video, cover) = scan_assets(content);
+        assert_eq!(images, 2);
+        assert_eq!(audio, 0);
+        assert_eq!(video, 0);
+        assert_eq!(cover.as_deref(), Some("b.png"));
     }
 
     #[test]
