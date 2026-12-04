@@ -44,6 +44,7 @@ import { t, type MessageKey } from "../i18n";
 import {
   activeCustomTheme,
   customThemeIndex,
+  customThemeLabel,
   themeLabelKey,
 } from "../constants/themes";
 import { version as appVersion } from "../../package.json";
@@ -75,9 +76,8 @@ const themeLabel = computed(() => {
   const settings = session.settings;
   if (settings.theme !== "custom") return t(themeLabelKey(settings.theme));
   const index = customThemeIndex(settings);
-  return activeCustomTheme(settings) && index >= 0
-    ? t("theme.customN", { n: index + 1 })
-    : t("theme.custom");
+  const active = activeCustomTheme(settings);
+  return active && index >= 0 ? customThemeLabel(active, index) : t("theme.custom");
 });
 
 const stats = computed(() => {

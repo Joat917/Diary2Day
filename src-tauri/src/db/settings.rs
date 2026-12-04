@@ -26,6 +26,7 @@ impl Default for ThemeSlot {
 #[serde(rename_all = "camelCase")]
 pub struct CustomTheme {
     pub id: String,
+    pub name: String,
     pub surface: ThemeSlot,
     pub card: ThemeSlot,
     pub inset: ThemeSlot,
@@ -45,6 +46,7 @@ pub struct CustomTheme {
 #[serde(default, rename_all = "camelCase")]
 struct CustomThemeWire {
     id: String,
+    name: String,
     base: Option<String>,
     surface: ThemeSlot,
     card: ThemeSlot,
@@ -66,6 +68,7 @@ impl Default for CustomThemeWire {
     fn default() -> Self {
         Self {
             id: String::new(),
+            name: String::new(),
             base: None,
             surface: ThemeSlot::default(),
             card: ThemeSlot::default(),
@@ -115,6 +118,7 @@ impl<'de> Deserialize<'de> for CustomTheme {
         let (text, muted, primary, hairline) = seed_text_colors(wire.base.as_deref() == Some("dark"));
         Ok(Self {
             id: wire.id,
+            name: wire.name,
             surface: wire.surface,
             card: wire.card,
             inset: wire.inset,
@@ -143,6 +147,7 @@ impl Default for CustomTheme {
         let (on_surface, on_surface_muted, primary, hairline) = seed_text_colors(false);
         Self {
             id: String::new(),
+            name: String::new(),
             surface: ThemeSlot {
                 color: "#F6F7F6".into(),
                 alpha: 100,
@@ -837,6 +842,23 @@ mod tests {
         let plain = serde_json::to_value(CustomTheme::default()).expect("serialize default theme");
         assert!(plain["sampleTitle"].is_null());
         assert!(plain["sampleText"].is_null());
+    }
+
+    #[test]
+    fn keeps_theme_name() {
+        let mut settings = with_custom("#F6F7F6", 100);
+        settings.custom_themes[0].name = "夜色".into();
+        assert!(validate(&settings).is_ok());
+
+        let stored = serde_json::to_value(&settings.custom_themes[0]).expect("serialize theme");
+        assert_eq!(stored.get("name").and_then(|value| value.as_str()), Some("夜色"));
+
+        let parsed: CustomTheme = serde_json::from_value(stored).expect("parse theme");
+        assert_eq!(parsed.name, "夜色");
+
+        let legacy: CustomTheme =
+            serde_json::from_value(json!({ "id": "legacy" })).expect("parse legacy theme");
+        assert_eq!(legacy.name, "");
     }
 
     #[test]

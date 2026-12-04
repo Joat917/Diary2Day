@@ -160,6 +160,7 @@ export const zhCN = {
   "theme.deleteTitle": "删除自定义主题",
   "theme.deleteConfirm": "删除后不可恢复。这张主题的配色、背景图与字体设置会被移除。",
   "theme.sheetTitle": "自定义主题",
+  "theme.name": "主题名",
   "theme.text": "主文字",
   "theme.textMuted": "次要文字",
   "theme.accent": "强调色",

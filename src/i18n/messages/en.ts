@@ -158,6 +158,7 @@ export const en = {
   "theme.deleteTitle": "Delete custom theme",
   "theme.deleteConfirm": "This cannot be undone. The theme's colours, background and font settings will be removed.",
   "theme.sheetTitle": "Custom theme",
+  "theme.name": "Theme name",
   "theme.text": "Text",
   "theme.textMuted": "Muted text",
   "theme.accent": "Accent",

@@ -1,4 +1,4 @@
-import type { MessageKey } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import type { CustomTheme, Settings, Theme, ThemeSlot } from "../ipc/types";
 
 export interface ThemePreview {
@@ -214,6 +214,7 @@ export function newCustomThemeId(): string {
 export function seedCustomTheme(option: ThemeOption, id = newCustomThemeId()): CustomTheme {
   return {
     id,
+    name: "",
     surface: { color: option.preview.surface, alpha: 100 },
     card: { color: option.preview.surface1, alpha: 100 },
     inset: { color: option.preview.surface2, alpha: 100 },
@@ -232,6 +233,7 @@ export function seedCustomTheme(option: ThemeOption, id = newCustomThemeId()): C
 export function cloneCustomTheme(source: CustomTheme, id = newCustomThemeId()): CustomTheme {
   return {
     id,
+    name: source.name,
     surface: { ...source.surface },
     card: { ...source.card },
     inset: { ...source.inset },
@@ -258,6 +260,10 @@ export function activeCustomTheme(settings: Settings): CustomTheme | null {
 export function customThemeIndex(settings: Settings): number {
   const active = activeCustomTheme(settings);
   return active ? settings.customThemes.indexOf(active) : -1;
+}
+
+export function customThemeLabel(theme: CustomTheme, index: number): string {
+  return theme.name.trim() || t("theme.customN", { n: index + 1 });
 }
 
 function hexPair(hex: string, start: number): number {

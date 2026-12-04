@@ -52,6 +52,13 @@ const error = ref<string | null>(null);
 const confirmDelete = ref(false);
 const backgroundBroken = ref(false);
 const backgroundUrl = computed(() => themeBgUrl(draft.value.background));
+const themeIndex = computed(() => {
+  const index = session.settings.customThemes.findIndex(
+    (theme) => theme.id === draft.value.id,
+  );
+  return index >= 0 ? index : 0;
+});
+const defaultName = computed(() => t("theme.customN", { n: themeIndex.value + 1 }));
 
 const sheetStyle = computed<Record<string, string>>(() => ({
   "--c-theme-bg": backgroundUrl.value ? `url("${backgroundUrl.value}")` : "none",
@@ -128,6 +135,15 @@ function setHairlineColor(input: HTMLInputElement) {
 function setHairlineAlpha(input: HTMLInputElement) {
   draft.value.hairline.alpha = Number(input.value);
   preview();
+}
+
+function setName(input: HTMLInputElement) {
+  draft.value.name = input.value;
+}
+
+async function commitName() {
+  draft.value.name = draft.value.name.trim();
+  await commitDraft();
 }
 
 type SampleKey = "sampleTitle" | "sampleText";
@@ -268,9 +284,15 @@ function onBackgroundError(event: Event) {
 
 // 文案只在 change 时落库；Esc/返回键关闭前补一次，避免把刚输入的文字丢掉。
 async function close() {
+  const name = draft.value.name.trim();
   const title = draft.value.sampleTitle?.trim() || null;
   const text = draft.value.sampleText?.trim() || null;
-  if (title !== draft.value.sampleTitle || text !== draft.value.sampleText) {
+  if (
+    name !== draft.value.name ||
+    title !== draft.value.sampleTitle ||
+    text !== draft.value.sampleText
+  ) {
+    draft.value.name = name;
     draft.value.sampleTitle = title;
     draft.value.sampleText = text;
     try {
@@ -333,6 +355,20 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="scroll">
+        <section class="panel">
+          <label class="row field">
+            <span class="row-label">{{ t("theme.name") }}</span>
+            <input
+              class="field-input"
+              type="text"
+              :value="draft.name"
+              :placeholder="defaultName"
+              @input="setName($event.target as HTMLInputElement)"
+              @change="commitName"
+            />
+          </label>
+        </section>
+
         <section class="panel">
           <label class="row field">
             <span class="row-label">{{ t("theme.sampleTitle") }}</span>

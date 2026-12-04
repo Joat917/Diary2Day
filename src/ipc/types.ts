@@ -19,6 +19,7 @@ export interface ThemeSlot {
 
 export interface CustomTheme {
   id: string;
+  name: string;
   surface: ThemeSlot;
   card: ThemeSlot;
   inset: ThemeSlot;

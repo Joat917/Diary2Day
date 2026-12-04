@@ -6,6 +6,7 @@ import {
   activeCustomTheme,
   cloneCustomTheme,
   customScheme,
+  customThemeLabel,
   DARK_THEMES,
   LIGHT_THEMES,
   onPrimaryColor,
@@ -100,6 +101,7 @@ async function createTheme() {
         ? cloneCustomTheme(current)
         : seedCustomTheme(LIGHT_THEMES[0])
       : seedCustomTheme(themeOption(settings.theme));
+  next.name = "";
   try {
     await session.patch({
       theme: "custom",
@@ -358,7 +360,7 @@ onBeforeUnmount(clearPress);
               class="theme-card custom-card"
               type="button"
               :aria-pressed="isCustomActive(theme)"
-              :aria-label="t('theme.customN', { n: index + 1 })"
+              :aria-label="customThemeLabel(theme, index)"
               @pointerdown="startPress(theme, $event)"
               @pointerup="clearPress"
               @pointerleave="clearPress"
@@ -377,7 +379,7 @@ onBeforeUnmount(clearPress);
                   </span>
                   <span class="pv-foot">
                     <span class="pv-chip" :style="customChipStyle(theme)">
-                      {{ t("theme.customN", { n: index + 1 }) }}
+                      {{ customThemeLabel(theme, index) }}
                     </span>
                     <span
                       class="pv-btn"
