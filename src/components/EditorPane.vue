@@ -18,8 +18,11 @@ import {
   isMediaFile,
   mediaKindOfPath,
   pasteMedia,
+  pickGalleryMedia,
   pickMedia,
 } from "../utils/media";
+import { capturePhoto, captureVideo } from "../utils/camera";
+import ImageSourceDialog from "./ImageSourceDialog.vue";
 
 const props = defineProps<{ modelValue: string }>();
 const emit = defineEmits<{
@@ -36,6 +39,8 @@ const insertLabel = ref("");
 const insertError = ref<string | null>(null);
 let editor: Vditor | null = null;
 let lastValue = props.modelValue;
+const mobilePlatform = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+const imageSourceOpen = ref(false);
 
 function syncFromEditor() {
   if (!editor) return;
@@ -98,7 +103,43 @@ async function ingest(load: () => Promise<Asset[]>, labelKey: MessageKey) {
 }
 
 function pickImage() {
+  if (mobilePlatform) {
+    imageSourceOpen.value = true;
+    return;
+  }
   void ingest(pickMedia, "editor.insertingMedia");
+}
+
+function pickFromFiles() {
+  imageSourceOpen.value = false;
+  void ingest(pickMedia, "editor.insertingMedia");
+}
+
+function pickFromGallery() {
+  imageSourceOpen.value = false;
+  void ingest(pickGalleryMedia, "editor.insertingMedia");
+}
+
+async function captureImage(): Promise<Asset[]> {
+  const path = await capturePhoto();
+  if (!path) return [];
+  return importMediaPaths([path]);
+}
+
+function takePhoto() {
+  imageSourceOpen.value = false;
+  void ingest(captureImage, "editor.insertingImage");
+}
+
+async function captureClip(): Promise<Asset[]> {
+  const path = await captureVideo();
+  if (!path) return [];
+  return importMediaPaths([path]);
+}
+
+function takeVideo() {
+  imageSourceOpen.value = false;
+  void ingest(captureClip, "editor.insertingVideo");
 }
 
 function onPaste(event: ClipboardEvent) {
@@ -226,6 +267,15 @@ defineExpose({
     >
       <span class="insert-error-text">{{ insertError }}</span>
     </button>
+
+    <ImageSourceDialog
+      :open="imageSourceOpen"
+      @file="pickFromFiles"
+      @gallery="pickFromGallery"
+      @photo="takePhoto"
+      @video="takeVideo"
+      @cancel="imageSourceOpen = false"
+    />
   </div>
 </template>
 

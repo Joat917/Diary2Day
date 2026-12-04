@@ -62,6 +62,7 @@ pub fn run() {
             commands::app::asset_paths,
             commands::app::app_open_data_dir,
             commands::media::media_pick_import,
+            commands::media::media_pick_gallery,
             commands::media::media_paste_import,
             commands::media::media_import_paths,
             commands::media::asset_gc,

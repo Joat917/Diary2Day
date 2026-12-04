@@ -1,4 +1,9 @@
-import { mediaImportPaths, mediaPasteImport, mediaPickImport } from "../ipc/client";
+import {
+  mediaImportPaths,
+  mediaPasteImport,
+  mediaPickGallery,
+  mediaPickImport,
+} from "../ipc/client";
 import type { Asset, AssetKind } from "../ipc/types";
 import type { MessageKey } from "../i18n";
 
@@ -48,6 +53,10 @@ export function insertLabelKey(kinds: AssetKind[]): MessageKey {
 
 export function pickMedia(): Promise<Asset[]> {
   return mediaPickImport();
+}
+
+export function pickGalleryMedia(): Promise<Asset[]> {
+  return mediaPickGallery();
 }
 
 export function pasteMedia(): Promise<Asset[]> {

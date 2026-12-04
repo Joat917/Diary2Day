@@ -16,6 +16,12 @@ pub async fn media_pick_import(state: State<'_, AppState>) -> Result<Vec<AssetDt
 }
 
 #[tauri::command]
+pub async fn media_pick_gallery(state: State<'_, AppState>) -> Result<Vec<AssetDto>, AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, |state| pick_gallery_impl(&state)).await
+}
+
+#[tauri::command]
 pub async fn media_paste_import(state: State<'_, AppState>) -> Result<Vec<AssetDto>, AppError> {
     let st = state.inner().clone();
     run_blocking(st, |state| paste_impl(&state)).await
@@ -62,6 +68,11 @@ pub async fn asset_export_views(
 }
 
 #[cfg(not(target_os = "android"))]
+fn pick_gallery_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
+    pick_impl(state)
+}
+
+#[cfg(not(target_os = "android"))]
 fn pick_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
     use tauri_plugin_dialog::DialogExt;
 
@@ -96,17 +107,13 @@ fn pick_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
 }
 
 #[cfg(target_os = "android")]
-fn pick_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
+fn import_uris(
+    state: &AppState,
+    uris: Vec<tauri_plugin_android_fs::FsUri>,
+) -> Result<Vec<AssetDto>, AppError> {
     use tauri_plugin_android_fs::AndroidFsExt;
 
     let api = state.app.android_fs();
-    let uris = api
-        .picker()
-        .pick_files(None, &["image/*", "audio/*", "video/*"], false)
-        .map_err(|err| {
-            AppError::new("android_io", "无法打开文件选择器").with_detail(err.to_string())
-        })?;
-
     let mut out = Vec::new();
     for uri in uris {
         let name = api.get_name_or_last_path_segment(&uri);
@@ -119,6 +126,34 @@ fn pick_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
         out.push(assets::import_reader(state, &name, &mut input)?);
     }
     Ok(out)
+}
+
+#[cfg(target_os = "android")]
+fn pick_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
+    use tauri_plugin_android_fs::AndroidFsExt;
+
+    let api = state.app.android_fs();
+    let uris = api
+        .picker()
+        .pick_files(None, &["image/*", "audio/*", "video/*"], false)
+        .map_err(|err| {
+            AppError::new("android_io", "无法打开文件选择器").with_detail(err.to_string())
+        })?;
+    import_uris(state, uris)
+}
+
+#[cfg(target_os = "android")]
+fn pick_gallery_impl(state: &AppState) -> Result<Vec<AssetDto>, AppError> {
+    use tauri_plugin_android_fs::{AndroidFsExt, VisualMediaTarget};
+
+    let api = state.app.android_fs();
+    let uris = api
+        .picker()
+        .pick_visual_medias(VisualMediaTarget::ImageAndVideo, true)
+        .map_err(|err| {
+            AppError::new("android_io", "无法打开相册").with_detail(err.to_string())
+        })?;
+    import_uris(state, uris)
 }
 
 #[cfg(not(target_os = "android"))]

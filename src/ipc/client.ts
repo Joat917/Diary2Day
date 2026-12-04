@@ -187,6 +187,10 @@ export function mediaPickImport(): Promise<Asset[]> {
   return call("media_pick_import");
 }
 
+export function mediaPickGallery(): Promise<Asset[]> {
+  return call("media_pick_gallery");
+}
+
 export function mediaPasteImport(): Promise<Asset[]> {
   return call("media_paste_import");
 }

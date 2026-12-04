@@ -1,14 +1,17 @@
 package com.joat917.diary2day
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -21,6 +24,8 @@ import java.util.concurrent.Executors
 class MainActivity : TauriActivity() {
   private val shareQueue = Executors.newSingleThreadExecutor()
   private var webView: WebView? = null
+  private var pendingCameraCallback: String? = null
+  private var pendingCameraFile: File? = null
   @Volatile private var insetTopDp = 0f
   @Volatile private var insetRightDp = 0f
   @Volatile private var insetBottomDp = 0f
@@ -49,6 +54,7 @@ class MainActivity : TauriActivity() {
       },
     )
     webView.addJavascriptInterface(InsetsBridge(), "ddInsets")
+    webView.addJavascriptInterface(CameraBridge(), "ddCamera")
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
       pushInsets(webView, insets)
       insets
@@ -111,6 +117,81 @@ class MainActivity : TauriActivity() {
           isAppearanceLightNavigationBars = !dark
         }
       }
+    }
+  }
+
+  private inner class CameraBridge {
+    @JavascriptInterface
+    fun capture(callbackId: String) {
+      this@MainActivity.runOnUiThread { startCapture(callbackId, false) }
+    }
+
+    @JavascriptInterface
+    fun captureVideo(callbackId: String) {
+      this@MainActivity.runOnUiThread { startCapture(callbackId, true) }
+    }
+
+    private fun startCapture(callbackId: String, video: Boolean) {
+      if (pendingCameraCallback != null) {
+        notifyCamera(callbackId, "", "camera_busy")
+        return
+      }
+      val dir = File(cacheDir, "camera")
+      if (!dir.exists() && !dir.mkdirs()) {
+        notifyCamera(callbackId, "", "camera_unavailable")
+        return
+      }
+      val file = File(dir, "${UUID.randomUUID()}.${if (video) "mp4" else "jpg"}")
+      pendingCameraCallback = callbackId
+      pendingCameraFile = file
+      try {
+        val uri = FileProvider.getUriForFile(
+          this@MainActivity,
+          "$packageName.fileprovider",
+          file,
+        )
+        val action = if (video) MediaStore.ACTION_VIDEO_CAPTURE else MediaStore.ACTION_IMAGE_CAPTURE
+        val intent = Intent(action).apply {
+          putExtra(MediaStore.EXTRA_OUTPUT, uri)
+          addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, CAMERA_REQUEST)
+      } catch (err: Exception) {
+        pendingCameraCallback = null
+        pendingCameraFile = null
+        file.delete()
+        notifyCamera(callbackId, "", err.message ?: "camera_unavailable")
+      }
+    }
+  }
+
+  private fun notifyCamera(callbackId: String, path: String, error: String) {
+    val view = webView ?: return
+    val payload = JSONObject().apply {
+      put("id", callbackId)
+      put("path", path)
+      put("error", error)
+    }
+    view.post {
+      view.evaluateJavascript(
+        "window.ddCameraResult && window.ddCameraResult(${payload})",
+        null,
+      )
+    }
+  }
+
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode != CAMERA_REQUEST) return
+    val callbackId = pendingCameraCallback ?: return
+    val file = pendingCameraFile
+    pendingCameraCallback = null
+    pendingCameraFile = null
+    if (resultCode == Activity.RESULT_OK && file != null && file.isFile && file.length() > 0) {
+      notifyCamera(callbackId, file.absolutePath, "")
+    } else {
+      file?.delete()
+      notifyCamera(callbackId, "", "")
     }
   }
 
@@ -243,5 +324,9 @@ class MainActivity : TauriActivity() {
     if (!type.contains('/')) return ""
     val ext = type.substringAfter('/')
     return if (ext == "svg+xml" || ext == "x-matroska") "" else ext
+  }
+
+  private companion object {
+    const val CAMERA_REQUEST = 7101
   }
 }

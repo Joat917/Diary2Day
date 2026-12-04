@@ -94,7 +94,12 @@ export const en = {
   "editor.insertingImage": "Inserting image…",
   "editor.insertingVideo": "Inserting video…",
   "editor.insertingAudio": "Inserting audio…",
-  "editor.insertingMedia": "Inserting audio/video…",
+  "editor.insertingMedia": "Inserting media…",
+  "editor.pickMedia": "Insert media",
+  "editor.pickFromFiles": "Choose from files",
+  "editor.pickFromGallery": "Choose from gallery",
+  "editor.takePhoto": "Take photo",
+  "editor.takeVideo": "Record video",
 
   "meta.mood": "Mood",
   "meta.noMood": "No mood",
