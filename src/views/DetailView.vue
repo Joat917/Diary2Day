@@ -173,11 +173,29 @@ async function writeJournal(value: string) {
   journal.value = saved;
 }
 
+// Vditor 的 input 回调有 800ms 防抖，IME 组字期间还会被跳过，`content` 可能落后
+// 于编辑器 DOM；保存前始终先从编辑器读取一次，避免退出时丢掉最后一行。
+function syncEditorContent(): boolean {
+  const value = editorPane.value?.readValue();
+  if (value == null || value === content.value) return false;
+  content.value = value;
+  return true;
+}
+
 const {
   state: saveState,
   schedule: scheduleSave,
+  markDirty,
   flushQuiet: flushSave,
-} = useAutosave(() => content.value, persist);
+} = useAutosave(() => {
+  syncEditorContent();
+  return content.value;
+}, persist);
+
+async function flushEditor(): Promise<void> {
+  if (syncEditorContent()) markDirty();
+  await flushSave();
+}
 
 async function updateTags(tags: Tag[]) {
   const item = journal.value;
@@ -220,7 +238,7 @@ async function saveMeta() {
   try {
     do {
       metaQueued = false;
-      await flushSave();
+      await flushEditor();
       await persist(content.value);
     } while (metaQueued);
   } catch {
@@ -429,7 +447,7 @@ async function startEdit() {
 // drop files the stored document still references. Flush first and only collect once
 // the document in the database matches `content`.
 async function gcAfterConfirmedSave() {
-  await flushSave();
+  await flushEditor();
   if (saveState.value === "error") {
     console.warn(
       "[assets] cleanup skipped: content was not saved",
@@ -442,6 +460,8 @@ async function gcAfterConfirmedSave() {
 
 async function leaveEdit() {
   if (!editing.value) return;
+  // 必须在 v-if 卸载编辑器之前同步：组件销毁后就拿不到 DOM 内容了。
+  if (syncEditorContent()) markDirty();
   editing.value = false;
   await gcAfterConfirmedSave();
 }
@@ -581,7 +601,7 @@ async function togglePin() {
   const item = journal.value;
   if (!item) return;
   const next = !item.pinned;
-  await flushSave();
+  await flushEditor();
   await journalSetPinned(item.id, next);
   item.pinned = next;
 }
@@ -595,7 +615,7 @@ async function confirmRemove() {
   deleteOpen.value = false;
   const item = journal.value;
   if (!item) return;
-  await flushSave();
+  await flushEditor();
   try {
     await journalDelete(item.id);
     goBack();
@@ -605,7 +625,7 @@ async function confirmRemove() {
 }
 
 async function requestClose() {
-  await flushSave();
+  await flushEditor();
   emit("close");
 }
 
@@ -619,15 +639,15 @@ function goBack() {
 }
 
 function onWindowBlur() {
-  void flushSave();
+  void flushEditor();
 }
 
 function onVisibility() {
-  if (document.visibilityState === "hidden") void flushSave();
+  if (document.visibilityState === "hidden") void flushEditor();
 }
 
 function onBeforeUnload() {
-  void flushSave();
+  void flushEditor();
 }
 
 onMounted(() => {
@@ -639,7 +659,7 @@ onMounted(() => {
 
 onBeforeRouteLeave(async () => {
   leaving = true;
-  await flushSave();
+  await flushEditor();
 });
 
 onBeforeUnmount(() => {
@@ -686,7 +706,7 @@ watch(
             v-else-if="saveState === 'error'"
             class="retry-save"
             type="button"
-            @click="flushSave"
+            @click="flushEditor"
           >
             · {{ t("detail.saveError") }} · {{ t("detail.retrySave") }}
           </button>

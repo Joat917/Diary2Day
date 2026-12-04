@@ -9,6 +9,7 @@ export function useAutosave(
 ): {
   state: Ref<SaveState>;
   schedule: () => void;
+  markDirty: () => void;
   flush: () => Promise<void>;
   flushQuiet: () => Promise<void>;
 } {
@@ -32,6 +33,12 @@ export function useAutosave(
     timer = window.setTimeout(() => {
       void flush();
     }, delay);
+  }
+
+  // 值已经在外部同步完成（例如从编辑器 DOM 直接读取），只需标记待保存。
+  function markDirty() {
+    dirty = true;
+    state.value = "dirty";
   }
 
   async function flush() {
@@ -78,5 +85,5 @@ export function useAutosave(
     }
   }
 
-  return { state, schedule, flush, flushQuiet };
+  return { state, schedule, markDirty, flush, flushQuiet };
 }

@@ -44,6 +44,15 @@ function syncFromEditor() {
   emit("update:modelValue", value);
 }
 
+// Vditor 的 input 回调要经过 undoDelay（默认 800ms）防抖，且 IME 组字期间会
+// 直接跳过；退出时由父组件主动拉取一次当前 DOM 的内容，避免最后一段输入丢失。
+function readValue(): string | null {
+  if (!editor) return null;
+  const value = collapseAssetUrls(editor.getValue());
+  lastValue = value;
+  return value;
+}
+
 watch(
   () => props.modelValue,
   (value) => {
@@ -113,6 +122,16 @@ function onDrop(paths: string[]) {
 }
 
 let unregisterDrop: (() => void) | null = null;
+let compositionTarget: HTMLElement | null = null;
+
+// 输入法组字结束后立刻把结果同步给父组件；Vditor 自己的防抖回调此时可能仍被
+// composingLock 推迟，移动端软键盘长时间不收起时尤其明显。
+function bindCompositionSync() {
+  const target = host.value?.querySelector<HTMLElement>(".vditor-ir");
+  if (!target) return;
+  compositionTarget = target;
+  target.addEventListener("compositionend", syncFromEditor);
+}
 
 onMounted(() => {
   if (!root.value || !host.value) return;
@@ -167,6 +186,7 @@ onMounted(() => {
     },
     after: () => {
       if (host.value) patchToolbar(host.value);
+      bindCompositionSync();
       emit("ready");
     },
   });
@@ -176,12 +196,15 @@ onBeforeUnmount(() => {
   root.value?.removeEventListener("paste", onPaste, true);
   unregisterDrop?.();
   unregisterDrop = null;
+  compositionTarget?.removeEventListener("compositionend", syncFromEditor);
+  compositionTarget = null;
   editor?.destroy();
   editor = null;
 });
 
 defineExpose({
   focus: () => editor?.focus(),
+  readValue,
 });
 </script>
 
