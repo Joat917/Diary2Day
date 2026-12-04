@@ -13,7 +13,6 @@ use crate::state::AppState;
 
 const FONT_DIR: &str = "fonts";
 const THEME_DIR: &str = "theme";
-const MAX_FONT_BYTES: u64 = 10 * 1024 * 1024;
 // 原图只作转码输入，64MB 足够覆盖手机直出的大图，同时挡住误选的超大文件。
 const MAX_BG_BYTES: u64 = 64 * 1024 * 1024;
 const BG_MAX_EDGE: u32 = 2560;
@@ -95,12 +94,9 @@ pub fn import_font_reader(
     orig_name: &str,
     reader: &mut impl Read,
 ) -> Result<FontInfo, AppError> {
-    let bytes = read_limited(
-        reader,
-        MAX_FONT_BYTES,
-        "font_too_large",
-        "字体文件超过 10MB",
-    )?;
+    // 中文字体动辄几十 MB，不设大小上限：按需完整读入，只做格式与空文件校验。
+    let mut bytes = Vec::new();
+    reader.read_to_end(&mut bytes)?;
     if bytes.is_empty() {
         return Err(AppError::new("bad_font", "字体文件为空"));
     }

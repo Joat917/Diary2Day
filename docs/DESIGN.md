@@ -175,7 +175,7 @@ Rust 命令全部 `snake_case`，TS 侧 `client.ts` 一一映射；分页统一 
 | `tag_list` / `tag_create` / `tag_rename` / `tag_delete` / `tag_merge` | 常规 | create/rename 按 `name_key` 查重，冲突返回 `code=tag_exists` |
 | `settings_get_all` | → `Settings` | 一次拿全量，前端启动时缓存（§5） |
 | `settings_patch` | `Partial<Settings>` → `Settings` | 服务端校验后回全量，前端覆盖缓存。改 `dayBoundaryMinutes` 时同事务重排全部 `day_key`（含回收站）并重建 `day_mark`（§2.2），随后 emit `dd://settings-changed`。`customThemes` / `customThemeId` 走同一 `validate()`：四组底色与四项文字色为 `#RRGGBB`（描边另带不透明度）、透明度 0–100（四组模块 + 描边）、两项卡片文案长度上限、文件名合法、id 合法且不重复（§6.8） |
-| `font_import` | → `FontInfo{name, label, format}` 或 `null` | 打开系统字体选择器（桌面按扩展名过滤，Android SAF 后由 Rust 校验）。魔数只收 ttf / otf / woff / woff2，拒绝 `.ttc` 集合；≤10MB；随机名复制到 `assets/fonts/`。取消 `null`；不写设置，前端随后 `settings_patch`；锁态 `locked`（§6.8） |
+| `font_import` | → `FontInfo{name, label, format}` 或 `null` | 打开系统字体选择器（桌面按扩展名过滤，Android SAF 后由 Rust 校验）。魔数只收 ttf / otf / woff / woff2，拒绝 `.ttc` 集合；不限制文件大小；随机名复制到 `assets/fonts/`。取消 `null`；不写设置，前端随后 `settings_patch`；锁态 `locked`（§6.8） |
 | `font_remove` | `name` → unit | 删除 `assets/fonts/` 下的字体文件；`name` 先按合法字体文件名校验（防路径穿越）；先写设置成功再删旧文件，避免删掉正在用的字体（§6.8） |
 | `theme_bg_import` | → `ThemeBackground{name, width, height}` 或 `null` | 打开图片选择器；按 EXIF 拍平后长边缩到 ≤2560（不放大），存为 `assets/theme/{随机}.jpg`（质量 82。`image` 的 WebP 编码器只有无损模式，不为此加依赖）。取消 `null`；不写设置；锁态 `locked`（§6.8） |
 | `theme_bg_remove` | `name` → unit | 删除 `assets/theme/` 下的背景图；`name` 同样先校验；先写设置再删文件（§6.8） |
@@ -487,7 +487,7 @@ CI：当前跑 `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`�
 
 `backup_crypt` 用临时目录做全流程：同一口令 encrypt → decrypt 逐字节相等（空文件、短内容、正好一块、多块跨帧）；错误口令、密文篡改、尾部截断一律 `bad_password`；普通 zip 不被 `is_encrypted` 误判。
 
-`settings` 与外观资产用临时目录：非法色值（含描边与文字色）、透明度越界（模块与描边）、非法背景/字体文件名、字体超过 3 个或重复、非法或重复的主题 id、`theme=custom` 指向不存在的 id，一律 `bad_setting`，缺字段用默认值；旧 `customTheme` / `uiFont` 经 `get_all` 收进列表后通过校验，缺四项颜色的旧主题按 `base` 补成浅/深种子，`settings_patch` 后两个旧 key 被删除且不再写 `base`；`font_import` 的 ttf/otf/woff/woff2 四种魔数样本通过，`.ttc`、伪造扩展名与 >10MB 拒绝；背景图按 EXIF 拍平、长边缩到 2560 且不放大，输出 JPEG（质量 82）。
+`settings` 与外观资产用临时目录：非法色值（含描边与文字色）、透明度越界（模块与描边）、非法背景/字体文件名、字体超过 3 个或重复、非法或重复的主题 id、`theme=custom` 指向不存在的 id，一律 `bad_setting`，缺字段用默认值；旧 `customTheme` / `uiFont` 经 `get_all` 收进列表后通过校验，缺四项颜色的旧主题按 `base` 补成浅/深种子，`settings_patch` 后两个旧 key 被删除且不再写 `base`；`font_import` 的 ttf/otf/woff/woff2 四种魔数样本通过，`.ttc` 与伪造扩展名拒绝；背景图按 EXIF 拍平、长边缩到 2560 且不放大，输出 JPEG（质量 82）。
 
 前端测 `utils/date` 与三个 composable：`diaryDayKey` / `diaryToday` / `displayParts` 的分界点边界与 24+ 显示、与 Rust 用例的对照表；`useAutosave`（`vi.useFakeTimers`，覆盖"未落库就切走必须 await"）、`useBreakpoint`（只在档位变化时 emit）、`useFind`（ranges 变化时游标夹取、空结果、单命中）。自定义主题测四组 `rgba()` 的生成与切回预设的清空、由主文字推导 `data-scheme` 与强调色上的文字色、拷贝当前主题（预设种子 / 自定义深拷贝）、删除后的生效项回退与文件引用检查、编号随列表重排、卡片文案的空值回落与长度上限、字体族前置与随主题切换的清空、色值与 alpha 的归一化。视觉一致性由 UI.md 的 token 与 §7 的 `check-style.mjs` 保证，四个视图的观感靠 UI.md §7 的手工清单回归。
 
@@ -514,6 +514,6 @@ CI：当前跑 `cargo fmt --check`、`cargo clippy -D warnings`、`cargo test`�
 | 冲突三选框（本地/远端/合并） | `bad_revision` 一律"丢弃本次，以最后一次冲刷为准" | 出现多设备同步（PRD §4 已排除） |
 | 双 DOM 并存 + CSS `hidden-*` 断点方案（参考项目） | `useBreakpoint` 档位变化 + 组件按 `isWide` 分支渲染 | 无 |
 | 主题包的 JSON 导入/导出与分享 | 主题只在本机编辑，随备份包整体迁移（§6.8） | 出现跨设备共享主题的需求时 |
-| 字体子集化、字体随安装包分发 | 用户手动导入 ≤10MB 的完整字体（§6.8） | 有授权明确且值得内置的字体时 |
+| 字体子集化、字体随安装包分发 | 用户手动导入完整字体（§6.8） | 有授权明确且值得内置的字体时 |
 | 背景模糊、视频背景、多图轮换 | 静态单图 + 方格兜底（§6.8） | 滚动与内存结论明确后 |
 | 按模块自定义圆角、阴影与描边粗细；字号与图标形状可调 | 只开放四组底色、四项文字色（含强调色与描边色）与透明度，圆角/阴影/字号沿用 token（§6.8） | 出现明确的可读性诉求或主题争议时 |
