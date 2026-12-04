@@ -138,7 +138,8 @@ fn map_summary_with_needle(
     let stored_title: Option<String> = row.get("title")?;
     let derived = title::derive_title(&content);
     let resolved_title = stored_title
-        .filter(|value| !value.trim().is_empty())
+        .map(|value| title::clean_title(&value))
+        .filter(|value| !value.is_empty())
         .unwrap_or(derived);
     let preview = match needle {
         Some(text) => title::preview_around(&content, text),
@@ -270,7 +271,8 @@ pub fn get(conn: &Connection, id: &str) -> Result<Journal, AppError> {
                 let content: String = row.get("content")?;
                 let stored_title: Option<String> = row.get("title")?;
                 let resolved_title = stored_title
-                    .filter(|value| !value.trim().is_empty())
+                    .map(|value| title::clean_title(&value))
+                    .filter(|value| !value.is_empty())
                     .unwrap_or_else(|| title::derive_title(&content));
                 Ok(Journal {
                     id: row.get("id")?,
@@ -394,9 +396,10 @@ pub fn save(conn: &mut Connection, input: SaveInput) -> Result<Journal, AppError
     }
     let word_count = words::count_words(&input.content);
     let (asset_n, audio_n, video_n, cover_asset) = scan_assets(&input.content);
-    let explicit_title = input
-        .title
-        .and_then(|value| (!value.trim().is_empty()).then_some(value.trim().to_string()));
+    let explicit_title = input.title.and_then(|value| {
+        let clean = title::clean_title(&value);
+        (!clean.is_empty()).then_some(clean)
+    });
 
     let tx = conn.transaction()?;
 
@@ -784,6 +787,32 @@ mod tests {
         let marks = day_marks(&conn, "2026-11-01", "2026-11-30").expect("marks");
         assert_eq!(marks.len(), 1);
         assert_eq!(marks[0].n, 1);
+    }
+
+    #[test]
+    fn summaries_and_search_hide_media_sources() {
+        let mut conn = test_conn();
+        let saved = save(
+            &mut conn,
+            input(
+                "![a](ddasset://image/a.png)\n\n\
+                 <audio controls src=\"ddasset://audio/b.mp3\"></audio>\n\n\
+                 今天的风景",
+            ),
+        )
+        .expect("save");
+        assert_eq!(saved.title, "今天的风景");
+        assert!(!saved.preview.contains("ddasset"));
+
+        let page = list_day(&conn, "2026-11-21");
+        assert_eq!(page.items[0].title, "今天的风景");
+        assert!(!page.items[0].preview.contains("ddasset"));
+
+        let (items, _) =
+            search(&conn, "风景", None, None, None, None, 20).expect("search");
+        assert_eq!(items.len(), 1);
+        assert!(items[0].preview.contains("风景"));
+        assert!(!items[0].preview.contains("ddasset"));
     }
 
     #[test]
