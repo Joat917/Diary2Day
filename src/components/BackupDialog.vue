@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import { mdiEyeOffOutline, mdiEyeOutline } from "@mdi/js";
 import { t } from "../i18n";
 import { useBackLayer } from "../composables/useBackLayer";
+import Icon from "./Icon.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -29,6 +31,8 @@ const confirmPassword = ref("");
 const remember = ref(false);
 const localError = ref<string | null>(null);
 const firstInput = ref<HTMLInputElement | null>(null);
+const showPassword = ref(false);
+const showConfirm = ref(false);
 
 const isCreate = computed(() => props.mode === "create");
 const title = computed(() =>
@@ -53,6 +57,8 @@ watch(
     confirmPassword.value = password.value;
     remember.value = password.value.length > 0;
     localError.value = null;
+    showPassword.value = false;
+    showConfirm.value = false;
     await nextTick();
     firstInput.value?.focus();
   },
@@ -101,33 +107,63 @@ function onKeydown(event: KeyboardEvent) {
         <form class="dialog" role="dialog" aria-modal="true" :aria-label="title" @submit.prevent="submit">
           <h2 class="title">{{ title }}</h2>
           <p class="hint">{{ hint }}</p>
-          <label class="field">
-            <span class="field-label">
+          <div class="field">
+            <label class="field-label" for="backup-password">
               {{ isCreate ? t("me.backupPassword") : t("me.restorePassword") }}
-            </span>
-            <input
-              ref="firstInput"
-              v-model="password"
-              class="input"
-              type="password"
-              :autocomplete="isCreate ? 'new-password' : 'off'"
-              spellcheck="false"
-              @input="localError = null"
-              @keydown="onKeydown"
-            />
-          </label>
-          <label v-if="isCreate" class="field">
-            <span class="field-label">{{ t("me.backupPasswordConfirm") }}</span>
-            <input
-              v-model="confirmPassword"
-              class="input"
-              type="password"
-              autocomplete="new-password"
-              spellcheck="false"
-              @input="localError = null"
-              @keydown="onKeydown"
-            />
-          </label>
+            </label>
+            <div class="input-wrap">
+              <input
+                id="backup-password"
+                ref="firstInput"
+                v-model="password"
+                class="input"
+                :type="showPassword ? 'text' : 'password'"
+                :autocomplete="isCreate ? 'new-password' : 'off'"
+                spellcheck="false"
+                @input="localError = null"
+                @keydown="onKeydown"
+              />
+              <button
+                class="eye"
+                type="button"
+                :aria-label="showPassword ? t('common.hidePassword') : t('common.showPassword')"
+                :title="showPassword ? t('common.hidePassword') : t('common.showPassword')"
+                :aria-pressed="showPassword"
+                @mousedown.prevent
+                @click="showPassword = !showPassword"
+              >
+                <Icon :path="showPassword ? mdiEyeOffOutline : mdiEyeOutline" :size="18" />
+              </button>
+            </div>
+          </div>
+          <div v-if="isCreate" class="field">
+            <label class="field-label" for="backup-password-confirm">
+              {{ t("me.backupPasswordConfirm") }}
+            </label>
+            <div class="input-wrap">
+              <input
+                id="backup-password-confirm"
+                v-model="confirmPassword"
+                class="input"
+                :type="showConfirm ? 'text' : 'password'"
+                autocomplete="new-password"
+                spellcheck="false"
+                @input="localError = null"
+                @keydown="onKeydown"
+              />
+              <button
+                class="eye"
+                type="button"
+                :aria-label="showConfirm ? t('common.hidePassword') : t('common.showPassword')"
+                :title="showConfirm ? t('common.hidePassword') : t('common.showPassword')"
+                :aria-pressed="showConfirm"
+                @mousedown.prevent
+                @click="showConfirm = !showConfirm"
+              >
+                <Icon :path="showConfirm ? mdiEyeOffOutline : mdiEyeOutline" :size="18" />
+              </button>
+            </div>
+          </div>
           <label class="remember">
             <input v-model="remember" type="checkbox" />
             <span>{{ t("me.backupRemember") }}</span>
@@ -199,9 +235,15 @@ function onKeydown(event: KeyboardEvent) {
   color: var(--c-on-surface-muted);
 }
 
+.input-wrap {
+  position: relative;
+  display: flex;
+}
+
 .input {
+  width: 100%;
   height: 42px;
-  padding-inline: var(--s-3);
+  padding-inline: var(--s-3) 42px;
   border: 1px solid var(--c-hairline);
   border-radius: var(--r-sm);
   background: var(--c-surface-2);
@@ -213,6 +255,29 @@ function onKeydown(event: KeyboardEvent) {
 .input:focus-visible {
   border-color: var(--c-primary);
   outline: none;
+}
+
+.eye {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  border-radius: var(--r-sm);
+  color: var(--c-on-surface-muted);
+}
+
+@media (hover: hover) {
+  .eye:hover {
+    color: var(--c-on-surface);
+  }
+}
+
+.eye:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: -2px;
 }
 
 .remember {

@@ -202,7 +202,7 @@ Rust 命令全部 `snake_case`，TS 侧 `client.ts` 一一映射；分页统一 
 | `data_restore_android` | `path, password?` → `ImportReport{journals, assets}` | Android。复用 `export::restore`，成功后清空 `restore-pick` |
 | `data_info` | → `DataInfo{db_path, data_dir, sizes{...}, counts{...}, mobile}` | 关于页与"打开数据目录"用；移动端 `db_path` 返回 `null`，`mobile=true` 让前端隐藏目录行并切到 SAF 动作 |
 | `data_rebuild` | `what(day_mark｜fts｜tags｜assets)` → `Report` | 诊断页入口 |
-| `app_lock_status` / `app_lock_set` / `app_lock_clear` / `app_lock_unlock` / `app_lock_engage` | `code?` → `LockState{enabled, locked}` | UI 门（PRD §5.4）。`set` 只收新口令，`clear` / `unlock` 收当前口令；`engage` 由前端失焦计时触发 |
+| `app_lock_status` / `app_lock_set` / `app_lock_clear` / `app_lock_unlock` / `app_lock_engage` | `code?` → `LockState{enabled, locked}` | UI 门（PRD §5.4）。`set` 只收新口令（至少 4 位 ASCII 数字），`clear` / `unlock` 收当前口令；`engage` 由前端失焦计时触发 |
 | `app_open_data_dir` | → unit | 桌面 |
 
 事件（`events.rs` 里定义常量，前端只 `listen(EVENT.dataChanged, …)`）：
@@ -347,7 +347,7 @@ clean ──input──▶ dirty ──1s──▶ saving ──ok──▶ clea
 **记住口令**：`backup-password.bin` 放在 `data_dir` 根部，内容 = `[24B 随机 nonce][XChaCha20-Poly1305 密文]`，密钥是源码常量，与 `.ddbak` 的口令派生无关。它只避免明文落盘，拿到安装包即可解密，不当作安全边界。备份 zip 只写 `manifest.json` / `diary.db` / `assets/`，恢复只替换库与附件，所以这个文件既不进备份也不会被恢复覆盖。前端在打开创建/恢复对话框前调 `backup_password_get` 预填，操作成功后按复选框调 `backup_password_set`（`null` 即删除）；失败的操作不改变记录。
 
 **加密备份**：`.ddbak` = 68 字节明文头 + 帧流。头：magic `DD2BAK01`、版本、KDF（Argon2id）、算法（XChaCha20-Poly1305）、m/t/p、块大小、16B salt、24B nonce 基。帧：`[u32 明文长度][密文+16B tag]`，零长尾帧收尾；帧 nonce = nonce 基后 8 字节 + 帧号（BE），AAD = 头部，因此重排、截断、改头都会认证失败。`backup()` 带口令时先生成普通 zip 到 `cache/backup/payload.zip`，再流式加密到目标并删除中间包；`restore()` 读头判定，加密包缺口令返回 `password_required`，解密失败统一 `bad_password`，解密到 `cache/restore-decrypt/`，完整解密后才进入整库替换，结束后无论成败都删掉这份明文 zip。无口令的普通 zip 路径完全不变。
-锁 = 口令经 SHA-256(`salt:code`) 存 `app_lock` 单行表，前端 `LockOverlay` 与 Rust 门禁双保险：锁态期间 `run_blocking` 直接返回 `locked`；前端监听 `window blur` / `visibilitychange` 起 `lockLeaveDelayS` 计时（0 表示从不），到点调 `app_lock_engage`。设置与锁状态查询走 `run_blocking_public`，保证锁屏也能渲染主题；`asset_paths` 同样公开（只返回目录路径）。启动即锁定时 `App.vue` 的 `viewsReady` 拦住路由视图挂载，第一次解锁后才挂载并取数；解锁时再递增 `viewEpoch` 强制重建，运行时加锁则保留视图、只盖遮罩。`asset` 协议本身不参与锁门禁（§3.1）。明确告诉用户这是 UI 门，文件不加密。
+锁 = 口令经 SHA-256(`salt:code`) 存 `app_lock` 单行表，口令限定为至少 4 位 ASCII 数字，前端 `LockOverlay` 与 Rust 门禁双保险：锁态期间 `run_blocking` 直接返回 `locked`；前端监听 `window blur` / `visibilitychange` 起 `lockLeaveDelayS` 计时（0 表示从不），到点调 `app_lock_engage`。设置与锁状态查询走 `run_blocking_public`，保证锁屏也能渲染主题；`asset_paths` 同样公开（只返回目录路径）。启动即锁定时 `App.vue` 的 `viewsReady` 拦住路由视图挂载，第一次解锁后才挂载并取数；解锁时再递增 `viewEpoch` 强制重建，运行时加锁则保留视图、只盖遮罩。`asset` 协议本身不参与锁门禁（§3.1）。明确告诉用户这是 UI 门，文件不加密。
 
 **6.6 分享接收（Android）**
 

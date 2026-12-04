@@ -60,11 +60,29 @@ pub fn verify(row: &LockRow, code: &str) -> bool {
 
 pub fn validate_code(code: &str) -> Result<(), AppError> {
     let trimmed = code.trim();
-    if trimmed.chars().count() < 4 {
-        return Err(AppError::new("bad_lock_code", "口令至少需要 4 个字符"));
-    }
     if code != trimmed {
         return Err(AppError::new("bad_lock_code", "口令格式不合法"));
     }
+    if trimmed.chars().count() < 4 {
+        return Err(AppError::new("bad_lock_code", "口令至少需要 4 位数字"));
+    }
+    if !trimmed.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(AppError::new("bad_lock_code", "口令只能包含数字"));
+    }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_code;
+
+    #[test]
+    fn passcode_is_numeric_and_at_least_four_digits() {
+        assert!(validate_code("1234").is_ok());
+        assert!(validate_code("000000000000").is_ok());
+
+        for code in ["", "123", "12 34", "abcd", "12a4", " 1234", "1234 ", "１２３４"] {
+            assert!(validate_code(code).is_err(), "should reject: {code:?}");
+        }
+    }
 }

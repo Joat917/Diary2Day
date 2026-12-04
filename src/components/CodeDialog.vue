@@ -2,6 +2,7 @@
 import { nextTick, ref, watch } from "vue";
 import { t } from "../i18n";
 import { useBackLayer } from "../composables/useBackLayer";
+import { sanitizePasscode } from "../utils/passcode";
 
 const props = withDefaults(
   defineProps<{
@@ -40,15 +41,27 @@ watch(
   },
 );
 
+function onCodeInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const clean = sanitizePasscode(input.value);
+  if (input.value !== clean) input.value = clean;
+  code.value = clean;
+  localError.value = null;
+}
+
+function onConfirmInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const clean = sanitizePasscode(input.value);
+  if (input.value !== clean) input.value = clean;
+  confirmCode.value = clean;
+  localError.value = null;
+}
+
 function submit() {
   if (props.busy) return;
   localError.value = null;
   const value = code.value;
-  if (value.length < 4) {
-    localError.value = t("me.lockSetHint");
-    return;
-  }
-  if (value !== value.trim()) {
+  if (value.length < 4 || !/^[0-9]+$/.test(value)) {
     localError.value = t("me.lockSetHint");
     return;
   }
@@ -79,24 +92,28 @@ function onKeydown(event: KeyboardEvent) {
             <span class="field-label">{{ needsConfirm ? t("me.lockCode") : t("me.lockDisableHint") }}</span>
             <input
               ref="firstInput"
-              v-model="code"
+              :value="code"
               class="input"
               type="password"
+              inputmode="numeric"
+              pattern="[0-9]*"
               autocomplete="off"
               spellcheck="false"
-              @input="localError = null"
+              @input="onCodeInput"
               @keydown="onKeydown"
             />
           </label>
           <label v-if="needsConfirm" class="field">
             <span class="field-label">{{ t("me.lockConfirmCode") }}</span>
             <input
-              v-model="confirmCode"
+              :value="confirmCode"
               class="input"
               type="password"
+              inputmode="numeric"
+              pattern="[0-9]*"
               autocomplete="off"
               spellcheck="false"
-              @input="localError = null"
+              @input="onConfirmInput"
               @keydown="onKeydown"
             />
           </label>

@@ -4,6 +4,7 @@ import { mdiLockOutline } from "@mdi/js";
 import { describeError, IpcError } from "../ipc/client";
 import { t } from "../i18n";
 import { useLock } from "../stores/lock";
+import { sanitizePasscode } from "../utils/passcode";
 import Icon from "./Icon.vue";
 
 const lock = useLock();
@@ -11,6 +12,14 @@ const code = ref("");
 const errorText = ref("");
 const busy = ref(false);
 const input = ref<HTMLInputElement | null>(null);
+
+function onCodeInput(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const clean = sanitizePasscode(input.value);
+  if (input.value !== clean) input.value = clean;
+  code.value = clean;
+  errorText.value = "";
+}
 
 async function submit() {
   if (!code.value || busy.value) return;
@@ -55,15 +64,16 @@ watch(
         <p class="hint">{{ t("lock.hint") }}</p>
         <input
           ref="input"
-          v-model="code"
+          :value="code"
           class="input"
           type="password"
           inputmode="numeric"
+          pattern="[0-9]*"
           autocomplete="off"
           :placeholder="t('lock.placeholder')"
           :class="{ error: !!errorText }"
           @keydown.enter.prevent="submit"
-          @input="errorText = ''"
+          @input="onCodeInput"
         />
         <p v-if="errorText" class="error-text">{{ errorText }}</p>
         <button class="submit" type="button" :disabled="!code || busy" @click="submit">
