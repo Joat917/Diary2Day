@@ -317,23 +317,20 @@ function applyHighlight(needleRaw: string) {
   while (walker.nextNode()) nodes.push(walker.currentNode as Text);
 
   let first: HTMLElement | null = null;
-  let count = 0;
   for (const node of nodes) {
-    if (count >= 200) break;
     const value = node.nodeValue ?? "";
     const lower = value.toLowerCase();
     if (!lower.includes(target)) continue;
     const fragment = document.createDocumentFragment();
     let start = 0;
     let index = lower.indexOf(target);
-    while (index !== -1 && count < 200) {
+    while (index !== -1) {
       if (index > start) fragment.append(value.slice(start, index));
       const mark = document.createElement("mark");
       mark.className = "dd-hit";
       mark.textContent = value.slice(index, index + target.length);
       fragment.append(mark);
       first ??= mark;
-      count += 1;
       start = index + target.length;
       index = lower.indexOf(target, start);
     }

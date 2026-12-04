@@ -40,8 +40,6 @@ pub struct CustomTheme {
     pub fonts: Vec<UiFont>,
 }
 
-const MAX_THEME_FONTS: usize = 3;
-
 // 旧数据只有浅/深 base：缺四项文字色时按它补预设种子，读入后 base 不再存在。
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -360,27 +358,15 @@ fn validate_font(font: &UiFont) -> Result<(), AppError> {
     if !is_safe_font_name(&font.name) {
         return Err(AppError::new("bad_setting", "字体文件名不合法").with_detail(font.name.clone()));
     }
-    if font.label.trim().chars().count() > 40 {
-        return Err(AppError::new("bad_setting", "字体名称过长"));
-    }
     Ok(())
 }
 
-fn validate_sample_text(
-    label: &str,
-    value: Option<&String>,
-    max: usize,
-) -> Result<(), AppError> {
+fn validate_sample_text(label: &str, value: Option<&String>) -> Result<(), AppError> {
     let Some(text) = value else {
         return Ok(());
     };
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
+    if text.trim().is_empty() {
         return Err(AppError::new("bad_setting", format!("自定义主题{label}不能为空")));
-    }
-    if trimmed.chars().count() > max {
-        return Err(AppError::new("bad_setting", format!("自定义主题{label}过长"))
-            .with_detail(format!("{} 字（上限 {max}）", trimmed.chars().count())));
     }
     Ok(())
 }
@@ -400,8 +386,8 @@ fn validate_custom_theme(theme: &CustomTheme) -> Result<(), AppError> {
                 .with_detail(format!("{name}: {color}")));
         }
     }
-    validate_sample_text("标题", theme.sample_title.as_ref(), 40)?;
-    validate_sample_text("说明文字", theme.sample_text.as_ref(), 120)?;
+    validate_sample_text("标题", theme.sample_title.as_ref())?;
+    validate_sample_text("说明文字", theme.sample_text.as_ref())?;
     let slots = [
         ("surface", &theme.surface),
         ("card", &theme.card),
@@ -424,10 +410,6 @@ fn validate_custom_theme(theme: &CustomTheme) -> Result<(), AppError> {
             return Err(AppError::new("bad_setting", "背景图文件名不合法")
                 .with_detail(background.clone()));
         }
-    }
-    if theme.fonts.len() > MAX_THEME_FONTS {
-        return Err(AppError::new("bad_setting", "自定义主题字体过多")
-            .with_detail(format!("{} 个（上限 {MAX_THEME_FONTS}）", theme.fonts.len())));
     }
     for (index, font) in theme.fonts.iter().enumerate() {
         validate_font(font)?;
@@ -484,8 +466,8 @@ fn validate(settings: &Settings) -> Result<(), AppError> {
     if !matches!(settings.card_time.as_str(), "recorded" | "updated") {
         return Err(AppError::new("bad_setting", "未知卡片时间来源"));
     }
-    if !(320..=1280).contains(&settings.export_width) {
-        return Err(AppError::new("bad_setting", "导出图片宽度超出范围"));
+    if settings.export_width < 320 {
+        return Err(AppError::new("bad_setting", "导出图片宽度过小"));
     }
     Ok(())
 }
@@ -770,22 +752,20 @@ mod tests {
             .is_ok()
         );
 
-        let long_label = "字".repeat(41);
-        for (name, label) in [
-            ("f3c9a1.ttc", "集合"),
-            ("../evil.ttf", "evil"),
-            ("f3c9a1.ttf", long_label.as_str()),
-        ] {
+        for (name, label) in [("f3c9a1.ttc", "集合"), ("../evil.ttf", "evil")] {
             assert!(
                 validate(&with_fonts(vec![font(name, label)])).is_err(),
                 "font should be rejected: {name}"
             );
         }
 
-        let too_many = (0..4)
+        let long_label = "字".repeat(41);
+        assert!(validate(&with_fonts(vec![font("f3c9a1.ttf", long_label.as_str())])).is_ok());
+
+        let many = (0..6)
             .map(|index| font(&format!("f{index}.ttf"), "字体"))
             .collect();
-        assert!(validate(&with_fonts(too_many)).is_err());
+        assert!(validate(&with_fonts(many)).is_ok());
 
         assert!(
             validate(&with_fonts(vec![
@@ -833,11 +813,11 @@ mod tests {
 
         let mut long_title = with_custom("#F6F7F6", 100);
         long_title.custom_themes[0].sample_title = Some("字".repeat(41));
-        assert!(validate(&long_title).is_err());
+        assert!(validate(&long_title).is_ok());
 
         let mut long_text = with_custom("#F6F7F6", 100);
         long_text.custom_themes[0].sample_text = Some("字".repeat(121));
-        assert!(validate(&long_text).is_err());
+        assert!(validate(&long_text).is_ok());
 
         let mut ok = with_custom("#F6F7F6", 100);
         ok.custom_themes[0].sample_title = Some("我的主题".into());

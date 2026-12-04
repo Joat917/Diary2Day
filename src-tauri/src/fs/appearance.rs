@@ -81,11 +81,10 @@ fn font_label(orig_name: &str) -> String {
         .map(|(value, _)| value)
         .unwrap_or(base)
         .trim();
-    let label: String = stem.chars().take(40).collect();
-    if label.is_empty() {
+    if stem.is_empty() {
         "自定义字体".into()
     } else {
-        label
+        stem.to_string()
     }
 }
 
@@ -94,7 +93,7 @@ pub fn import_font_reader(
     orig_name: &str,
     reader: &mut impl Read,
 ) -> Result<FontInfo, AppError> {
-    // 中文字体动辄几十 MB，不设大小上限：按需完整读入，只做格式与空文件校验。
+    // 中文字体动辄几十 MB，完整读入后只做格式与空文件校验。
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes)?;
     if bytes.is_empty() {
@@ -231,8 +230,8 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_capped_at_40_chars() {
+    fn labels_keep_full_stem() {
         let label = font_label(&format!("{}.ttf", "字".repeat(50)));
-        assert_eq!(label.chars().count(), 40);
+        assert_eq!(label.chars().count(), 50);
     }
 }

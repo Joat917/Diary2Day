@@ -13,7 +13,6 @@ import { t, type MessageKey } from "../i18n";
 import {
   cloneCustomTheme,
   LIGHT_THEMES,
-  MAX_THEME_FONTS,
   seedCustomTheme,
 } from "../constants/themes";
 import { themeBgUrl } from "../utils/assetUrl";
@@ -193,7 +192,7 @@ async function removeBackground() {
 }
 
 async function pickFont() {
-  if (busy.value || draft.value.fonts.length >= MAX_THEME_FONTS) return;
+  if (busy.value) return;
   busy.value = true;
   error.value = null;
   try {
@@ -340,7 +339,6 @@ onBeforeUnmount(() => {
             <input
               class="field-input"
               type="text"
-              maxlength="40"
               :value="draft.sampleTitle ?? ''"
               :placeholder="t('theme.customSample.title')"
               @input="setSample('sampleTitle', $event.target as HTMLInputElement)"
@@ -352,7 +350,6 @@ onBeforeUnmount(() => {
             <input
               class="field-input"
               type="text"
-              maxlength="120"
               :value="draft.sampleText ?? ''"
               :placeholder="t('theme.customSample.text')"
               @input="setSample('sampleText', $event.target as HTMLInputElement)"
@@ -467,7 +464,7 @@ onBeforeUnmount(() => {
               <button
                 class="text-btn"
                 type="button"
-                :disabled="busy || draft.fonts.length >= MAX_THEME_FONTS"
+                :disabled="busy"
                 @click="pickFont"
               >
                 {{ t("theme.fontPick") }}

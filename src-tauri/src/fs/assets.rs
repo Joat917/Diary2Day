@@ -193,7 +193,7 @@ pub fn export_views(
     width: u32,
 ) -> Result<Vec<ExportViewDto>, AppError> {
     let dir = state.paths.assets_dir.join(EXPORT_VIEW_DIR);
-    let max_width = width.clamp(320, 1280).saturating_mul(EXPORT_VIEW_SCALE);
+    let max_width = width.max(320).saturating_mul(EXPORT_VIEW_SCALE);
     let mut out = Vec::new();
     for name in names {
         if checked_kind(&name) != Some("image") {

@@ -63,7 +63,7 @@ pub fn validate_code(code: &str) -> Result<(), AppError> {
     if trimmed.chars().count() < 4 {
         return Err(AppError::new("bad_lock_code", "口令至少需要 4 个字符"));
     }
-    if trimmed.chars().count() > 64 || code != trimmed {
+    if code != trimmed {
         return Err(AppError::new("bad_lock_code", "口令格式不合法"));
     }
     Ok(())

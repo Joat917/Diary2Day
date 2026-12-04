@@ -164,14 +164,13 @@ async function toggleReduceMotion() {
 }
 
 const EXPORT_WIDTH_MIN = 320;
-const EXPORT_WIDTH_MAX = 1280;
 
 async function setExportWidth(input: HTMLInputElement) {
   const raw = input.value.trim();
   const parsed = Number(raw);
   const value =
     raw && Number.isFinite(parsed)
-      ? Math.min(Math.max(Math.round(parsed), EXPORT_WIDTH_MIN), EXPORT_WIDTH_MAX)
+      ? Math.max(Math.round(parsed), EXPORT_WIDTH_MIN)
       : session.settings.exportWidth;
   // 清空或乱填时把显示恢复成当前设置，不发请求。
   input.value = String(value);
@@ -732,7 +731,6 @@ onBeforeUnmount(() => {
                 type="number"
                 inputmode="numeric"
                 :min="EXPORT_WIDTH_MIN"
-                :max="EXPORT_WIDTH_MAX"
                 step="1"
                 :value="session.settings.exportWidth"
                 @change="setExportWidth($event.target as HTMLInputElement)"

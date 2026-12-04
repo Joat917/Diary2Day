@@ -1,8 +1,6 @@
 import type { MessageKey } from "../i18n";
 import type { CustomTheme, Settings, Theme, ThemeSlot } from "../ipc/types";
 
-export const MAX_THEME_FONTS = 3;
-
 export interface ThemePreview {
   surface: string;
   surface1: string;
