@@ -8,7 +8,7 @@ const FONT_STYLE_ID = "dd-ui-font";
 const CSS_URL_ALL = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi;
 const WOFF2_URL = /url\(\s*(?:"([^"]+\.woff2)"|'([^']+\.woff2)'|([^)\s]+\.woff2))\s*\)/i;
 
-// 单文件超过这个体积时提示可以改用 ZIP；仍然允许继续导出 HTML。
+// 估算的单文件体积超过这个值时，导出框默认勾选“分离资源文件”。
 export const HTML_EXPORT_LARGE_BYTES = 10 * 1024 * 1024;
 
 export interface HtmlExportContext {
@@ -23,34 +23,46 @@ export interface HtmlExportContext {
 }
 
 export interface HtmlExportBundle {
-  html: string;
-  zipHtml: string;
+  html?: string;
+  zipHtml?: string;
   assets: HtmlAsset[];
   bytes: number;
+}
+
+export interface HtmlExportOptions {
+  single?: boolean;
+  zip?: boolean;
 }
 
 export async function buildHtmlExport(
   card: HTMLElement,
   context: HtmlExportContext,
+  options: HtmlExportOptions = { single: true, zip: true },
 ): Promise<HtmlExportBundle> {
   const baseCss = await collectStyles();
   const assets = new Map<string, HtmlAsset>();
 
-  // ZIP 版本在图片/媒体被内联之前克隆，保留可拆分的原始文件引用。
-  const zipCard = card.cloneNode(true) as HTMLElement;
-  rewriteMedia(zipCard, assets);
-  const zipHtml = await buildDocument(zipCard, context, "zip", baseCss, assets);
+  let zipHtml: string | undefined;
+  if (options.zip) {
+    // 分离版本在图片/媒体被内联之前克隆，保留可拆分的原始文件引用。
+    const zipCard = card.cloneNode(true) as HTMLElement;
+    rewriteMedia(zipCard, assets);
+    zipHtml = await buildDocument(zipCard, context, "zip", baseCss, assets);
+  }
 
-  await prepareExportImages(card, context.width);
-  await inlineImages(card);
-  await inlineMedia(card);
-  const html = await buildDocument(card, context, "single", baseCss, null);
+  let html: string | undefined;
+  if (options.single) {
+    await prepareExportImages(card, context.width);
+    await inlineImages(card);
+    await inlineMedia(card);
+    html = await buildDocument(card, context, "single", baseCss, null);
+  }
 
   return {
     html,
     zipHtml,
     assets: [...assets.values()],
-    bytes: new Blob([html]).size,
+    bytes: html ? new Blob([html]).size : 0,
   };
 }
 

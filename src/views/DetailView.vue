@@ -4,8 +4,7 @@ import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
 import {
   mdiArrowLeft,
   mdiClose,
-  mdiImageOutline,
-  mdiLanguageHtml5,
+  mdiExportVariant,
   mdiPencil,
   mdiPin,
   mdiPinOutline,
@@ -15,33 +14,38 @@ import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialo
 import {
   assetGc,
   describeError,
+  htmlAssetsSize,
   htmlExport,
   htmlExportAndroid,
   htmlExportZip,
   htmlExportZipAndroid,
+  htmlShareAndroid,
+  htmlZipShareAndroid,
   imageExport,
   imageExportAndroid,
   imagesExportAndroid,
+  imagesGalleryAndroid,
+  imagesShareAndroid,
   IpcError,
   journalDelete,
   journalGet,
   journalSetPinned,
   journalSave,
+  textExport,
+  textExportAndroid,
+  textShareAndroid,
 } from "../ipc/client";
-import type { Journal, Tag } from "../ipc/types";
+import type { HtmlAsset, Journal, Tag } from "../ipc/types";
 import { t } from "../i18n";
 import { activeCustomTheme } from "../constants/themes";
 import { useBreakpoint } from "../composables/useBreakpoint";
 import { useAutosave } from "../composables/useAutosave";
 import { useSession } from "../stores/session";
-import { diaryToday, formatBytes, formatRecordedAt, recordedAtNow } from "../utils/date";
+import { diaryToday, formatRecordedAt, recordedAtNow } from "../utils/date";
 import { isAssetSrc, referencedAssetNames } from "../utils/assetUrl";
 import { renderNotePreview } from "../utils/notePreview";
-import {
-  buildHtmlExport,
-  HTML_EXPORT_LARGE_BYTES,
-  type HtmlExportBundle,
-} from "../utils/htmlExport";
+import { buildHtmlExport, HTML_EXPORT_LARGE_BYTES } from "../utils/htmlExport";
+import type { ExportRequest, ExportTarget } from "../utils/exportOptions";
 import {
   capturePng,
   embedFontCss,
@@ -55,6 +59,7 @@ import AssetViewer from "../components/AssetViewer.vue";
 import EditorPane from "../components/EditorPane.vue";
 import Icon from "../components/Icon.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
+import ExportDialog from "../components/ExportDialog.vue";
 import MetaChips from "../components/MetaChips.vue";
 import StateBlock from "../components/StateBlock.vue";
 
@@ -85,8 +90,13 @@ const exportCardEl = ref<HTMLElement | null>(null);
 const exportArticleEl = ref<HTMLElement | null>(null);
 const exporting = ref(false);
 const htmlExporting = ref(false);
-const htmlSizeOpen = ref(false);
-const pendingHtml = ref<HtmlExportBundle | null>(null);
+const markdownExporting = ref(false);
+const exportOpen = ref(false);
+const exportPreparing = ref(false);
+const exportCanSeparate = ref(false);
+const exportDefaultSeparate = ref(false);
+const exportResourceSize = ref(0);
+const exportSingleSize = ref(0);
 const exportError = ref<string | null>(null);
 const exportNotice = ref<string | null>(null);
 const mobilePlatform = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
@@ -280,12 +290,6 @@ const dateText = computed(() => {
     boundary,
   );
 });
-
-const htmlSizeMessage = computed(() =>
-  t("detail.htmlExportLargeMessage", {
-    size: formatBytes(pendingHtml.value?.bytes ?? 0),
-  }),
-);
 
 function isDark(): boolean {
   return document.documentElement.dataset.scheme === "dark";
@@ -544,8 +548,17 @@ async function savePngSet(images: string[], base: string): Promise<string | null
   return dir.split(/[\\/]/).filter(Boolean).pop() ?? dir;
 }
 
-async function exportImage() {
-  if (!canExport.value || exporting.value || htmlExporting.value) return;
+function imageFileNames(count: number): string[] {
+  if (count === 1) return [exportFileName()];
+  const width = Math.max(2, String(count).length);
+  return Array.from(
+    { length: count },
+    (_, index) => `${exportFileBase()}-${String(index + 1).padStart(width, "0")}.png`,
+  );
+}
+
+async function exportImageTo(target: ExportTarget) {
+  if (!canExport.value || exporting.value || htmlExporting.value || markdownExporting.value) return;
   exporting.value = true;
   exportError.value = null;
   exportNotice.value = null;
@@ -583,9 +596,23 @@ async function exportImage() {
     }
     // 探测音视频与逐张出图会拉长整个流程；页面若已离开，别再弹保存框。
     if (!chunks[0].isConnected) return;
+
+    const names = imageFileNames(images.length);
+    const datas = images.map(dataOf);
+    if (mobilePlatform && target === "share") {
+      await imagesShareAndroid(names, datas);
+      exportNotice.value = t("detail.exportShareDone");
+      return;
+    }
+    if (mobilePlatform && target === "gallery") {
+      const count = await imagesGalleryAndroid(names, datas);
+      exportNotice.value = t("detail.exportGalleryDone", { count });
+      return;
+    }
+
     const saved =
       images.length === 1
-        ? await savePng(images[0], exportFileName())
+        ? await savePng(images[0], names[0])
         : await savePngSet(images, exportFileBase());
     if (saved) {
       exportNotice.value =
@@ -611,7 +638,7 @@ function htmlExportFileName(): string {
 async function saveHtmlFile(html: string, fileName: string): Promise<string | null> {
   if (mobilePlatform) return htmlExportAndroid(fileName, html);
   const target = await saveDialog({
-    title: t("detail.exportHtml"),
+    title: t("detail.export"),
     defaultPath: fileName,
     filters: [{ name: "HTML", extensions: ["html"] }],
   });
@@ -620,24 +647,27 @@ async function saveHtmlFile(html: string, fileName: string): Promise<string | nu
   return target.split(/[\\/]/).pop() ?? target;
 }
 
-async function saveHtmlZip(bundle: HtmlExportBundle): Promise<string | null> {
+async function saveHtmlZip(
+  zipHtml: string,
+  assets: HtmlAsset[],
+): Promise<string | null> {
   const base = exportFileBase();
   const htmlName = `${base}.html`;
   if (mobilePlatform) {
-    return htmlExportZipAndroid(`${base}.zip`, htmlName, bundle.zipHtml, bundle.assets);
+    return htmlExportZipAndroid(`${base}.zip`, htmlName, zipHtml, assets);
   }
   const target = await saveDialog({
-    title: t("detail.exportHtml"),
+    title: t("detail.export"),
     defaultPath: `${base}.zip`,
     filters: [{ name: "ZIP", extensions: ["zip"] }],
   });
   if (!target) return null;
-  await htmlExportZip(target, htmlName, bundle.zipHtml, bundle.assets);
+  await htmlExportZip(target, htmlName, zipHtml, assets);
   return target.split(/[\\/]/).pop() ?? target;
 }
 
-async function exportHtml() {
-  if (!canExport.value || exporting.value || htmlExporting.value) return;
+async function exportHtmlTo(target: ExportTarget, separate: boolean) {
+  if (!canExport.value || exporting.value || htmlExporting.value || markdownExporting.value) return;
   htmlExporting.value = true;
   exportError.value = null;
   exportNotice.value = null;
@@ -655,42 +685,43 @@ async function exportHtml() {
     await waitForStable(card);
     const custom =
       session.settings.theme === "custom" ? activeCustomTheme(session.settings) : null;
-    const bundle = await buildHtmlExport(card, {
-      width: session.settings.exportWidth,
-      title: journal.value?.title || dateText.value,
-      lang: document.documentElement.lang || session.settings.language,
-      theme: document.documentElement.dataset.theme ?? session.settings.theme,
-      scheme: isDark() ? "dark" : "light",
-      motion: document.documentElement.dataset.motion ?? "full",
-      indent: session.settings.indentFirstLine,
-      custom,
-    });
-    // 内联大媒体可能耗时；页面已离开就别再弹保存框。
+    const bundle = await buildHtmlExport(
+      card,
+      {
+        width: session.settings.exportWidth,
+        title: journal.value?.title || dateText.value,
+        lang: document.documentElement.lang || session.settings.language,
+        theme: document.documentElement.dataset.theme ?? session.settings.theme,
+        scheme: isDark() ? "dark" : "light",
+        motion: document.documentElement.dataset.motion ?? "full",
+        indent: session.settings.indentFirstLine,
+        custom,
+      },
+      { single: !separate, zip: separate },
+    );
+    // 内联大媒体可能耗时；页面已离开就别再弹保存/分享。
     if (!card.isConnected) return;
-    if (bundle.bytes > HTML_EXPORT_LARGE_BYTES) {
-      pendingHtml.value = bundle;
-      htmlSizeOpen.value = true;
-      htmlExporting.value = false;
+
+    const base = exportFileBase();
+    if (separate) {
+      const zipHtml = bundle.zipHtml ?? "";
+      if (mobilePlatform && target === "share") {
+        await htmlZipShareAndroid(`${base}.zip`, `${base}.html`, zipHtml, bundle.assets);
+        exportNotice.value = t("detail.exportShareDone");
+        return;
+      }
+      const saved = await saveHtmlZip(zipHtml, bundle.assets);
+      if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
       return;
     }
-    const saved = await saveHtmlFile(bundle.html, htmlExportFileName());
-    if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
-  } catch (err) {
-    console.error(`[export] html failed: ${describeError(err)}`, err);
-    exportError.value = describeError(err);
-  } finally {
-    if (!htmlSizeOpen.value) htmlExporting.value = false;
-  }
-}
 
-async function keepSingleHtml() {
-  const bundle = pendingHtml.value;
-  htmlSizeOpen.value = false;
-  pendingHtml.value = null;
-  if (!bundle) return;
-  htmlExporting.value = true;
-  try {
-    const saved = await saveHtmlFile(bundle.html, htmlExportFileName());
+    const html = bundle.html ?? "";
+    if (mobilePlatform && target === "share") {
+      await htmlShareAndroid(`${base}.html`, html);
+      exportNotice.value = t("detail.exportShareDone");
+      return;
+    }
+    const saved = await saveHtmlFile(html, htmlExportFileName());
     if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
   } catch (err) {
     console.error(`[export] html failed: ${describeError(err)}`, err);
@@ -700,27 +731,175 @@ async function keepSingleHtml() {
   }
 }
 
-async function useZipHtml() {
-  const bundle = pendingHtml.value;
-  htmlSizeOpen.value = false;
-  pendingHtml.value = null;
-  if (!bundle) return;
-  htmlExporting.value = true;
+function markdownResources(): HtmlAsset[] {
+  return referencedAssetNames(content.value).map((name) => ({
+    name,
+    kind: "asset",
+  }));
+}
+
+function markdownWithAssets(markdown: string): string {
+  return markdown
+    .replace(/ddasset:\/\/(?:image|audio|video)\//g, "assets/")
+    .replace(/http:\/\/ddasset\.localhost\/(?:image|audio|video)\//g, "assets/");
+}
+
+async function saveMarkdownFile(
+  markdown: string,
+  fileName: string,
+): Promise<string | null> {
+  if (mobilePlatform) return textExportAndroid(fileName, markdown, "text/markdown");
+  const target = await saveDialog({
+    title: t("detail.export"),
+    defaultPath: fileName,
+    filters: [{ name: "Markdown", extensions: ["md"] }],
+  });
+  if (!target) return null;
+  await textExport(target, markdown);
+  return target.split(/[\/]/).pop() ?? target;
+}
+
+async function saveMarkdownZip(
+  markdown: string,
+  assets: HtmlAsset[],
+  mdName: string,
+): Promise<string | null> {
+  const base = exportFileBase();
+  if (mobilePlatform) {
+    return htmlExportZipAndroid(`${base}.zip`, mdName, markdown, assets);
+  }
+  const target = await saveDialog({
+    title: t("detail.export"),
+    defaultPath: `${base}.zip`,
+    filters: [{ name: "ZIP", extensions: ["zip"] }],
+  });
+  if (!target) return null;
+  await htmlExportZip(target, mdName, markdown, assets);
+  return target.split(/[\/]/).pop() ?? target;
+}
+
+async function exportMarkdownTo(target: ExportTarget) {
+  if (
+    !canExport.value ||
+    exporting.value ||
+    htmlExporting.value ||
+    markdownExporting.value
+  ) {
+    return;
+  }
+  markdownExporting.value = true;
+  exportError.value = null;
+  exportNotice.value = null;
   try {
-    const saved = await saveHtmlZip(bundle);
-    if (saved) exportNotice.value = t("detail.htmlExportDone", { name: saved });
+    const base = exportFileBase();
+    const mdName = `${base}.md`;
+    const assets = markdownResources();
+    if (assets.length === 0) {
+      if (mobilePlatform && target === "share") {
+        await textShareAndroid(mdName, content.value, "text/markdown");
+        exportNotice.value = t("detail.exportShareDone");
+        return;
+      }
+      const saved = await saveMarkdownFile(content.value, mdName);
+      if (saved) exportNotice.value = t("detail.markdownExportDone", { name: saved });
+      return;
+    }
+
+    const markdown = markdownWithAssets(content.value);
+    if (mobilePlatform && target === "share") {
+      await htmlZipShareAndroid(`${base}.zip`, mdName, markdown, assets);
+      exportNotice.value = t("detail.exportShareDone");
+      return;
+    }
+    const saved = await saveMarkdownZip(markdown, assets, mdName);
+    if (saved) exportNotice.value = t("detail.markdownExportDone", { name: saved });
   } catch (err) {
-    console.error(`[export] html zip failed: ${describeError(err)}`, err);
+    console.error(`[export] markdown failed: ${describeError(err)}`, err);
     exportError.value = describeError(err);
   } finally {
-    htmlExporting.value = false;
+    markdownExporting.value = false;
   }
 }
 
-function cancelHtmlExport() {
-  htmlSizeOpen.value = false;
-  pendingHtml.value = null;
-  htmlExporting.value = false;
+function exportResources(): HtmlAsset[] {
+  const assets: HtmlAsset[] = [];
+  const seen = new Set<string>();
+  const add = (kind: HtmlAsset["kind"], name: string) => {
+    const key = `${kind}:${name}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    assets.push({ name, kind });
+  };
+  for (const name of referencedAssetNames(content.value)) add("asset", name);
+  if (session.settings.theme === "custom") {
+    const custom = activeCustomTheme(session.settings);
+    if (custom?.background) add("theme", custom.background);
+    for (const font of custom?.fonts ?? []) add("font", font.name);
+  }
+  return assets;
+}
+
+async function openExportDialog() {
+  if (
+    !canExport.value ||
+    exporting.value ||
+    htmlExporting.value ||
+    markdownExporting.value ||
+    exportPreparing.value
+  ) {
+    return;
+  }
+  exportError.value = null;
+  exportNotice.value = null;
+  exportPreparing.value = true;
+  try {
+    const assets = exportResources();
+    exportCanSeparate.value = assets.length > 0;
+    exportResourceSize.value = 0;
+    exportDefaultSeparate.value = false;
+    if (assets.length > 0) {
+      try {
+        exportResourceSize.value = await htmlAssetsSize(assets);
+      } catch (err) {
+        console.error("[export] resource size failed", err);
+      }
+    }
+    const estimated = exportResourceSize.value * (4 / 3) + 512 * 1024;
+    exportSingleSize.value = Math.round(estimated);
+    exportDefaultSeparate.value =
+      exportCanSeparate.value && estimated > HTML_EXPORT_LARGE_BYTES;
+  } finally {
+    exportPreparing.value = false;
+    exportOpen.value = true;
+  }
+}
+
+async function updateExportWidth(width: number) {
+  if (width === session.settings.exportWidth) return;
+  try {
+    await session.patch({ exportWidth: width });
+  } catch (err) {
+    exportError.value = describeError(err);
+  }
+}
+
+async function onExportSubmit(request: ExportRequest) {
+  exportOpen.value = false;
+  if (request.kind === "image" && request.width !== session.settings.exportWidth) {
+    try {
+      await session.patch({ exportWidth: request.width });
+    } catch (err) {
+      exportError.value = describeError(err);
+      return;
+    }
+  }
+  if (request.kind === "image") {
+    await exportImageTo(request.target);
+  } else if (request.kind === "html") {
+    await exportHtmlTo(request.target, request.separate);
+  } else {
+    await exportMarkdownTo(request.target);
+  }
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
@@ -853,21 +1032,11 @@ watch(
           v-if="canExport"
           class="icon-btn"
           type="button"
-          :aria-label="t('detail.exportImage')"
-          :disabled="exporting || htmlExporting"
-          @click="exportImage"
+          :aria-label="t('detail.export')"
+          :disabled="exporting || htmlExporting || markdownExporting || exportPreparing"
+          @click="openExportDialog"
         >
-          <Icon :path="mdiImageOutline" :size="20" />
-        </button>
-        <button
-          v-if="canExport"
-          class="icon-btn"
-          type="button"
-          :aria-label="t('detail.exportHtml')"
-          :disabled="exporting || htmlExporting"
-          @click="exportHtml"
-        >
-          <Icon :path="mdiLanguageHtml5" :size="20" />
+          <Icon :path="mdiExportVariant" :size="20" />
         </button>
         <button
           v-if="journal && !editing && !readOnly && isWide"
@@ -904,6 +1073,12 @@ watch(
     <p v-if="exporting" class="export-note">{{ t("detail.exportImagePending") }}</p>
     <p v-else-if="htmlExporting" class="export-note">
       {{ t("detail.htmlExportPending") }}
+    </p>
+    <p v-else-if="markdownExporting" class="export-note">
+      {{ t("detail.markdownExportPending") }}
+    </p>
+    <p v-else-if="exportPreparing" class="export-note">
+      {{ t("detail.exportPreparing") }}
     </p>
     <p v-else-if="exportError" class="save-detail">{{ exportError }}</p>
     <p v-else-if="exportNotice" class="export-note">{{ exportNotice }}</p>
@@ -998,15 +1173,17 @@ watch(
       @cancel="deleteOpen = false"
     />
 
-    <ConfirmDialog
-      :open="htmlSizeOpen"
-      :title="t('detail.htmlExportLargeTitle')"
-      :message="htmlSizeMessage"
-      :alt-label="t('detail.htmlExportKeep')"
-      :confirm-label="t('detail.htmlExportZip')"
-      @alt="keepSingleHtml"
-      @confirm="useZipHtml"
-      @cancel="cancelHtmlExport"
+    <ExportDialog
+      :open="exportOpen"
+      :mobile="mobilePlatform"
+      :width="session.settings.exportWidth"
+      :can-separate="exportCanSeparate"
+      :default-separate="exportDefaultSeparate"
+      :resource-size="exportResourceSize"
+      :single-size="exportSingleSize"
+      @submit="onExportSubmit"
+      @cancel="exportOpen = false"
+      @width-change="updateExportWidth"
     />
   </div>
 </template>

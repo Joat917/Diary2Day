@@ -648,6 +648,23 @@ pub fn write_html(target: &str, html: &str) -> Result<u64, AppError> {
     Ok(html.len() as u64)
 }
 
+pub fn html_assets_size(assets_dir: &Path, assets: &[HtmlAsset]) -> Result<u64, AppError> {
+    let mut seen = std::collections::HashSet::new();
+    let mut total = 0u64;
+    for asset in assets {
+        if !seen.insert(asset.name.clone()) {
+            continue;
+        }
+        let path = html_asset_path(assets_dir, asset)?;
+        if let Ok(meta) = fs::metadata(&path)
+            && meta.is_file()
+        {
+            total += meta.len();
+        }
+    }
+    Ok(total)
+}
+
 pub fn write_html_zip(
     assets_dir: &Path,
     target: &str,

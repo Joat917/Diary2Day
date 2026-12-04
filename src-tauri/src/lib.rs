@@ -76,6 +76,8 @@ pub fn run() {
             commands::image::image_export,
             commands::html::html_export,
             commands::html::html_export_zip,
+            commands::html::html_assets_size,
+            commands::html::text_export,
             #[cfg(target_os = "android")]
             commands::android_data::image_export_android,
             #[cfg(target_os = "android")]
@@ -84,6 +86,18 @@ pub fn run() {
             commands::android_data::html_export_android,
             #[cfg(target_os = "android")]
             commands::android_data::html_export_zip_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::text_export_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::text_share_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::html_share_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::html_zip_share_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::images_share_android,
+            #[cfg(target_os = "android")]
+            commands::android_data::images_gallery_android,
             #[cfg(target_os = "android")]
             commands::android_data::data_export_android,
             #[cfg(target_os = "android")]

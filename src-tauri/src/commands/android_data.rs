@@ -383,6 +383,218 @@ pub async fn html_export_zip_android(
 }
 
 #[tauri::command]
+pub async fn text_export_android(
+    state: State<'_, AppState>,
+    name: String,
+    text: String,
+    mime_type: String,
+) -> Result<Option<String>, AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let file = safe_name(&name);
+        let Some(uri) = api
+            .picker()
+            .save_file(None, &file, Some(&mime_type), false)
+            .map_err(|err| android_err("无法打开保存对话框", err))?
+        else {
+            return Ok(None);
+        };
+        let mut out = api
+            .open_file_writable(&uri)
+            .map_err(|err| android_err("无法写入所选文件", err))?;
+        out.write_all(text.as_bytes())?;
+        out.flush()?;
+        Ok(Some(api.get_name_or_last_path_segment(&uri)))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn text_share_android(
+    state: State<'_, AppState>,
+    name: String,
+    text: String,
+    mime_type: String,
+) -> Result<(), AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let file = safe_name(&name);
+        let staging = staging_dir(&state, "text-share")?;
+        let path = staging.join(&file);
+        fs::write(&path, text.as_bytes())?;
+        let uri = api
+            .get_uri_for_file_path(&path, Some(&mime_type))
+            .map_err(|err| android_err("无法准备分享文件", err))?;
+        api.opener()
+            .share_file(&uri)
+            .map_err(|err| android_err("无法打开分享面板", err))?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn html_share_android(
+    state: State<'_, AppState>,
+    name: String,
+    html: String,
+) -> Result<(), AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let file = safe_name(&name);
+        let file = if file.to_ascii_lowercase().ends_with(".html") {
+            file
+        } else {
+            format!("{file}.html")
+        };
+        let staging = staging_dir(&state, "html-share")?;
+        let path = staging.join(&file);
+        fs::write(&path, html.as_bytes())?;
+        let uri = api
+            .get_uri_for_file_path(&path, Some("text/html"))
+            .map_err(|err| android_err("无法准备分享文件", err))?;
+        api.opener()
+            .share_file(&uri)
+            .map_err(|err| android_err("无法打开分享面板", err))?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn html_zip_share_android(
+    state: State<'_, AppState>,
+    name: String,
+    html_name: String,
+    html: String,
+    assets: Vec<export::HtmlAsset>,
+) -> Result<(), AppError> {
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let file = safe_name(&name);
+        let file = if file.to_ascii_lowercase().ends_with(".zip") {
+            file
+        } else {
+            format!("{file}.zip")
+        };
+        let staging = staging_dir(&state, "html-share")?;
+        let path = staging.join(&file);
+        export::write_html_zip(
+            &state.paths.assets_dir,
+            &path.to_string_lossy(),
+            &html_name,
+            &html,
+            &assets,
+        )?;
+        let uri = api
+            .get_uri_for_file_path(&path, Some("application/zip"))
+            .map_err(|err| android_err("无法准备分享文件", err))?;
+        api.opener()
+            .share_file(&uri)
+            .map_err(|err| android_err("无法打开分享面板", err))?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn images_share_android(
+    state: State<'_, AppState>,
+    names: Vec<String>,
+    datas: Vec<String>,
+) -> Result<(), AppError> {
+    if names.len() != datas.len() || names.is_empty() {
+        return Err(AppError::new("bad_request", "导出的图片清单不完整")
+            .with_detail(format!("names {}, datas {}", names.len(), datas.len())));
+    }
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let staging = staging_dir(&state, "image-share")?;
+        let mut uris = Vec::with_capacity(names.len());
+        for (name, data) in names.iter().zip(datas.iter()) {
+            let file = safe_name(name);
+            let file = if file.to_ascii_lowercase().ends_with(".png") {
+                file
+            } else {
+                format!("{file}.png")
+            };
+            let path = staging.join(&file);
+            fs::write(&path, export::decode_png(data)?)?;
+            uris.push(
+                api.get_uri_for_file_path(&path, Some("image/png"))
+                    .map_err(|err| android_err("无法准备分享图片", err))?,
+            );
+        }
+        api.opener()
+            .share_files(uris.iter())
+            .map_err(|err| android_err("无法打开分享面板", err))?;
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn images_gallery_android(
+    state: State<'_, AppState>,
+    names: Vec<String>,
+    datas: Vec<String>,
+) -> Result<usize, AppError> {
+    if names.len() != datas.len() || names.is_empty() {
+        return Err(AppError::new("bad_request", "导出的图片清单不完整")
+            .with_detail(format!("names {}, datas {}", names.len(), datas.len())));
+    }
+    let st = state.inner().clone();
+    run_blocking(st, move |state| {
+        let api = state.app.android_fs();
+        let storage = api.public_storage();
+        if !storage
+            .request_permission()
+            .map_err(|err| android_err("无法申请相册权限", err))?
+        {
+            return Err(AppError::new("android_io", "没有相册写入权限"));
+        }
+        let files = names
+            .iter()
+            .zip(datas.iter())
+            .map(|(name, data)| {
+                let file = safe_name(name);
+                let file = if file.to_ascii_lowercase().ends_with(".png") {
+                    file
+                } else {
+                    format!("{file}.png")
+                };
+                Ok((file, export::decode_png(data)?))
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+
+        for (file, bytes) in &files {
+            let uri = storage.create_new_file(
+                None,
+                tauri_plugin_android_fs::PublicImageDir::Pictures,
+                format!("Diary2Day/{file}"),
+                Some("image/png"),
+            )
+            .map_err(|err| android_err("无法在相册创建文件", err))?;
+            let mut out = api
+                .open_file_writable(&uri)
+                .map_err(|err| android_err("无法写入相册文件", err))?;
+            out.write_all(bytes)?;
+            out.flush()?;
+            storage
+                .scan(&uri)
+                .map_err(|err| android_err("无法登记相册文件", err))?;
+        }
+        Ok(files.len())
+    })
+    .await
+}
+
+#[tauri::command]
 pub async fn data_pick_restore_android(
     state: State<'_, AppState>,
 ) -> Result<Option<PickedBackup>, AppError> {

@@ -243,6 +243,14 @@ export function htmlExport(target: string, html: string): Promise<number> {
   return call("html_export", { target, html });
 }
 
+export function htmlAssetsSize(assets: HtmlAsset[]): Promise<number> {
+  return call("html_assets_size", { assets });
+}
+
+export function textExport(target: string, text: string): Promise<number> {
+  return call("text_export", { target, text });
+}
+
 export function htmlExportZip(
   target: string,
   htmlName: string,
@@ -289,6 +297,49 @@ export function htmlExportZipAndroid(
   assets: HtmlAsset[],
 ): Promise<string | null> {
   return call("html_export_zip_android", { name, htmlName, html, assets });
+}
+
+export function htmlShareAndroid(name: string, html: string): Promise<void> {
+  return call("html_share_android", { name, html });
+}
+
+export function textExportAndroid(
+  name: string,
+  text: string,
+  mimeType: string,
+): Promise<string | null> {
+  return call("text_export_android", { name, text, mimeType });
+}
+
+export function textShareAndroid(
+  name: string,
+  text: string,
+  mimeType: string,
+): Promise<void> {
+  return call("text_share_android", { name, text, mimeType });
+}
+
+export function htmlZipShareAndroid(
+  name: string,
+  htmlName: string,
+  html: string,
+  assets: HtmlAsset[],
+): Promise<void> {
+  return call("html_zip_share_android", { name, htmlName, html, assets });
+}
+
+export function imagesShareAndroid(
+  names: string[],
+  datas: string[],
+): Promise<void> {
+  return call("images_share_android", { names, datas });
+}
+
+export function imagesGalleryAndroid(
+  names: string[],
+  datas: string[],
+): Promise<number> {
+  return call("images_gallery_android", { names, datas });
 }
 
 export function dataPickRestoreAndroid(): Promise<PickedBackup | null> {

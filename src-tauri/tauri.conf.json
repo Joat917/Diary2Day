@@ -27,6 +27,16 @@
       }
     }
   },
+  "plugins": {
+    "android-fs": {
+      "fileProvider": {
+        "enable": true,
+        "scope": {
+          "allow": ["$APPDATA/cache/**"]
+        }
+      }
+    }
+  },
   "bundle": {
     "active": true,
     "targets": "all",
